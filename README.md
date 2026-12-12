@@ -1,6 +1,15 @@
 <p align="center"><img src="assets/tangli-icon.png" width="72" alt="塘里图标"></p>
 <h1 align="center">塘里</h1>
 <p align="center"><strong>在 Windows 桌面养一池鱼，看荷花开落，听雨落水面。</strong></p>
+
+> **关于本仓库 · 原作者致谢**
+>
+> 本仓库是 **[devin2255/tangli（塘里）](https://github.com/devin2255/tangli)** 的**本地定制升级版**。原项目由 **devin2255** 创作并开源，原始代码版权归原作者所有，遵循 MIT License（见 [LICENSE](LICENSE)）。**衷心感谢原作者 devin2255** 提供如此出色的桌面池塘应用与持续维护；本仓库的所有功能升级与修改，都是在原作者工作的基础上进行的。
+>
+> 本定制版并非原作者官方仓库。在保留原作核心体验的前提下，增加了桌面双击隐藏/恢复图标、人物拖动到荷叶、随音乐多鱼跃水、14 套双人互动、美女形象与入水变鱼人、按季节/温度/地理位置变化的动物数量、池畔小记外观设置、水底液晶数码管时钟、蝴蝶朝向修正，以及官方基线升级同步与版本自动提升等。完整清单与变更记录见 [本地定制说明.md](本地定制说明.md)。下方原版介绍中的下载链接与截图均指向原作者仓库。
+>
+> ---
+
 <p align="center">
   <a href="https://github.com/devin2255/tangli/releases/download/v1.4.0/Tangli-v1.4.0-Setup.exe"><strong>下载 Windows 安装版</strong></a>
   · <a href="https://github.com/devin2255/tangli/releases/download/v1.4.0/Tangli-v1.4.0-Windows-x64.exe">便携版</a>
@@ -67,7 +76,7 @@
 
 ## 开源协议
 
-塘里的原创源代码采用 [MIT License](LICENSE)。依赖、第三方数据、角色与美术素材适用各自的授权，产品标识与打赏码保留相关权利。[城市数据来源](tools/build-china-cities.py) · [人物素材说明](docs/boss-assets.md) · [鱼群素材说明](docs/fish-assets.md)
+原作者 devin2255 的塘里原创源代码采用 [MIT License](LICENSE)，本定制版的原创修改同样沿用该协议。依赖、第三方数据、角色与美术素材适用各自的授权，产品标识与打赏码保留相关权利。本项目基于 [devin2255/tangli](https://github.com/devin2255/tangli) 升级修改，版权与署名归原作者及相应权利人。[城市数据来源](tools/build-china-cities.py) · [人物素材说明](docs/boss-assets.md) · [鱼群素材说明](docs/fish-assets.md)
 
 ## 支持塘里
 
