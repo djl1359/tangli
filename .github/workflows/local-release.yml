@@ -1,0 +1,104 @@
+name: Publish Local Customized Tangli
+
+# Build and publish Windows installers for the local customized edition.
+# Triggered when package.json changes (the local version keeper updates it on
+# every source-fingerprint bump) and can also be started manually.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - package-lock.json
+      - .github/workflows/local-release.yml
+  workflow_dispatch:
+
+concurrency:
+  group: local-customized-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Read local version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') { throw "Invalid local version: $version" }
+          "TANGLI_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TANGLI_TAG=v$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Local version: $version"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build installers
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          npx electron-builder --win nsis --x64
+          npx electron-builder --win portable --x64
+          Copy-Item -LiteralPath "dist/塘里 Setup $env:TANGLI_VERSION.exe" -Destination "dist/Tangli-v$env:TANGLI_VERSION-Setup.exe"
+          Copy-Item -LiteralPath "dist/塘里.exe" -Destination "dist/Tangli-v$env:TANGLI_VERSION-Windows-x64.exe"
+          $setupHash = (Get-FileHash -Algorithm SHA256 -LiteralPath "dist/Tangli-v$env:TANGLI_VERSION-Setup.exe").Hash.ToLowerInvariant()
+          $portableHash = (Get-FileHash -Algorithm SHA256 -LiteralPath "dist/Tangli-v$env:TANGLI_VERSION-Windows-x64.exe").Hash.ToLowerInvariant()
+          @(
+            "$setupHash  Tangli-v$env:TANGLI_VERSION-Setup.exe",
+            "$portableHash  Tangli-v$env:TANGLI_VERSION-Windows-x64.exe"
+          ) | Set-Content -LiteralPath "dist/SHA256SUMS.txt" -Encoding utf8
+          Get-ChildItem -LiteralPath dist -Filter 'Tangli-v*' | Select-Object Name, Length
+
+      - name: Write release notes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $notes = @"
+          塘里 $env:TANGLI_VERSION · 本地定制版
+
+          本项目基于 devin2255/tangli（原作者 devin2255）的原作升级修改而来，非官方仓库。衷心感谢原作者开源塘里；原始版权归原作者所有，遵循 MIT License。
+
+          发布物：Windows x64 安装版与便携版，文件命名与原版一致。校验见 SHA256SUMS.txt。
+
+          本定制版未接管自动更新签名密钥，不提供 latest.json 自动更新清单；本地版本高于原版 v1.4.0，不会被原版自动更新覆盖。后续更新请从本仓库 Releases 手动下载。
+
+          安装包未做代码签名，首次运行可能被 Windows SmartScreen 提示，请选择保留并运行。
+          "@
+          $notes | Set-Content -LiteralPath "$env:RUNNER_TEMP/release-notes.md" -Encoding utf8
+
+      - name: Create or update release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = $env:TANGLI_TAG
+          $assets = @(
+            "dist/Tangli-v$env:TANGLI_VERSION-Setup.exe",
+            "dist/Tangli-v$env:TANGLI_VERSION-Windows-x64.exe",
+            "dist/SHA256SUMS.txt"
+          )
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title "塘里 $env:TANGLI_VERSION · 本地定制版" --notes-file "$env:RUNNER_TEMP/release-notes.md" --target main @assets
+          } else {
+            gh release upload $tag @assets --clobber
+          }

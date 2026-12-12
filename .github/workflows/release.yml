@@ -1,8 +1,11 @@
-name: Publish Tangli
+name: Publish Tangli (upstream pipeline)
+
+# Kept for reference from the upstream project. The local customized edition
+# publishes through local-release.yml, which builds unsigned Windows installers
+# and owns the v<local version> releases. Disable tag pushes here to avoid two
+# workflows racing on the same release tag.
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
