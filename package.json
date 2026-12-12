@@ -1,0 +1,67 @@
+{
+  "name": "bitan-pond",
+  "version": "1.4.12",
+  "description": "塘里：会跟着天气变化的桌面池塘",
+  "main": "main.js",
+  "author": "local",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "check:updates": "node tools/check-update-config.cjs",
+    "test": "node --test test/fish-gift.test.cjs test/seasons.test.cjs test/season-render.test.cjs test/fish-species.test.cjs test/fish-motion.test.cjs test/fish-formation.test.cjs test/boss-activity.test.cjs test/boss-dance.test.cjs test/pond-performance.test.cjs test/performance-governor.test.cjs test/music-beat.test.cjs test/friend-outfit.test.cjs test/updater.test.cjs test/update-handoff.test.cjs test/update-launch.test.cjs test/installer.test.cjs test/desktop-layout.test.cjs test/native-desktop.test.cjs test/dock.test.cjs test/china-cities.test.cjs",
+    "dist": "electron-builder --win portable"
+  },
+  "build": {
+    "appId": "local.bitan.pond",
+    "productName": "塘里",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "LICENSE",
+      "docs/releases/v*.md",
+      "main.js",
+      "fish-gift-file.js",
+      "fish-gift-window.js",
+      "fish-gift-preload.js",
+      "desktop-layout.js",
+      "preload.js",
+      "journal-editor-preload.js",
+      "media-monitor.js",
+      "media-watch.ps1",
+      "music-beat.js",
+      "music-beat.cs",
+      "updater.js",
+      "update-handoff.js",
+      "update-launch.js",
+      "update-feed.js",
+      "update-settings.js",
+      "update-channel.json",
+      "portable-update.ps1",
+      "wallpaper.ps1",
+      "desk-input.cs",
+      "dock/**",
+      "assets/**",
+      "web/**"
+    ],
+    "asarUnpack": [
+      "dock/index-worker.js",
+      "dock/native.js"
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "executableName": "塘里",
+      "icon": "assets/tangli-icon.ico",
+      "signAndEditExecutable": true
+    },
+    "portable": {
+      "artifactName": "塘里.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  }
+}

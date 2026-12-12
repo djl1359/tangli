@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "baseline": {
+    "version": "1.4.0",
+    "tag": "v1.4.0",
+    "path": ".local-sync/baseline-v1.4.0",
+    "source": "https://github.com/devin2255/tangli",
+    "capturedAt": "2026-12-08T00:39:28.200Z"
+  },
+  "localVersion": "1.4.12",
+  "history": [
+    {
+      "from": "1.3.0",
+      "to": "1.4.0",
+      "at": "2026-12-08T00:39:28.201Z",
+      "backup": ".local-sync/backups/pre-sync-20261208-083913",
+      "report": ".local-sync/previews/sync-20261208-083905/upgrade-report.md"
+    }
+  ],
+  "updatedAt": "2026-12-12T09:02:05.979Z"
+}

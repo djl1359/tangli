@@ -1,0 +1,22 @@
+﻿node_modules/
+dist/
+dist-friend/
+*.log
+gift-worker/wrangler.local.jsonc
+gift-worker/.wrangler/
+.wrangler/
+gift-worker/pages/.wrangler/
+
+# Local synchronization working data. Keep only the small baseline version
+# record used by the settings panel to show the official version.
+.local-sync/*
+!.local-sync/state.json
+
+# Local working copies and generated artifacts
+.workcheck_*.png
+*.bak
+*.bak-*
+*.tmp
+Thumbs.db
+.DS_Store
+

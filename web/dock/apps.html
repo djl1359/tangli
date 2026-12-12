@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN" class="apps-page">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; script-src 'self'">
+  <title>塘里 应用</title>
+  <link rel="stylesheet" href="dock.css">
+</head>
+<body>
+  <main id="apps-panel" class="apps-panel" aria-label="应用与桌面快捷方式">
+    <h1 id="apps-title" class="apps-title" hidden>查看全部应用</h1>
+    <div id="apps-tabs" class="apps-tabs" role="tablist" aria-label="应用来源">
+      <button id="apps-common" type="button" role="tab" aria-controls="apps-content" aria-selected="true">常用</button>
+      <button id="apps-desktop" type="button" role="tab" aria-controls="apps-content" aria-selected="false" tabindex="-1">桌面</button>
+    </div>
+    <section id="apps-content" role="tabpanel" aria-labelledby="apps-common">
+      <p id="apps-status" role="status">正在读取常用应用…</p>
+      <div id="apps-list">
+        <h2 id="apps-fixed" class="apps-heading" hidden>固定应用</h2>
+        <ul id="apps-items" class="apps-items"></ul>
+        <div id="apps-running-section" hidden>
+          <h2 class="apps-heading">未固定的运行应用</h2>
+          <ul id="apps-running" class="apps-items"></ul>
+        </div>
+      </div>
+      <div id="apps-chooser" class="apps-chooser" hidden>
+        <button id="apps-back" type="button">返回全部应用</button>
+        <h2 id="apps-window-name" class="apps-heading"></h2>
+        <div id="apps-windows" class="apps-windows"></div>
+      </div>
+    </section>
+  </main>
+  <script src="apps.js"></script>
+</body>
+</html>

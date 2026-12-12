@@ -1,0 +1,662 @@
+"use strict";
+
+// local-sync.cjs — 官方升级对比与本机定制合并工具
+//
+// 背景：本机 tangli 在官方源码上做了多项定制（桌面双击隐藏图标、拖动人物到荷叶、
+// 随音乐跃出水面、版本自动提升）。官方发布新版本时，直接覆盖会丢失这些定制。
+// 本工具以「官方基线快照 + 三方合并」的方式解决该问题：
+//
+//   .local-sync/baseline-v1.3.0/   官方 v1.3.0 的干净源码（基线）
+//   .local-sync/state.json         基线/版本/文件分类状态
+//   .local-sync/reports/           对比记录（Markdown + unified diff）
+//   .local-sync/previews/          sync 的合并预览（默认不落盘到项目）
+//   .local-sync/backups/           --apply 前的自动备份
+//
+// 命令：
+//   node tools/local-sync.cjs status
+//   node tools/local-sync.cjs diff
+//   node tools/local-sync.cjs check
+//   node tools/local-sync.cjs init   --archive <zip> --version <x.y.z>
+//   node tools/local-sync.cjs sync   [--version X | --archive <zip>] [--apply] [--force]
+//   node tools/local-sync.cjs rebase --archive <zip> --version <x.y.z>
+//
+// sync 默认只做 dry-run：下载官方新版 → 生成对比记录 → 三方合并到预览目录。
+// 只有显式 --apply 且无冲突时才会把合并结果写入项目并自动备份。
+
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const crypto = require("node:crypto");
+const { spawnSync } = require("node:child_process");
+
+const root = path.resolve(__dirname, "..");
+const syncDir = path.join(root, ".local-sync");
+const stateFile = path.join(syncDir, "state.json");
+const reportsDir = path.join(syncDir, "reports");
+const previewsDir = path.join(syncDir, "previews");
+const backupsDir = path.join(syncDir, "backups");
+
+const REPO = "devin2255/tangli";
+// 本机已知：子进程退出码 0xC0000409 是误报，stdout 才是可靠信号。
+const FAKE_EXIT = 3221226505;
+const okExit = (r) => r.status === 0 || r.status === FAKE_EXIT;
+const IGNORED_DIRS = new Set(["node_modules", ".git", ".local-sync"]);
+const IGNORED_FILE_RE = /\.bak(?:-|$)|(?:^|-)smoke\.log$|^verify-.*\.log$/i;
+const VERSION_FILES = new Set(["package.json", "package-lock.json"]);
+const VERSION_MARK = "__LOCAL_VERSION__";
+
+const DESCRIPTIONS = {
+  "desk-input.cs": "桌面双击切换系统图标 + 退出恢复",
+  "main.js": "桌面图标恢复协议（stopDeskInput）",
+  "preload.js": "拖动人物到荷叶：桌面可拖拽区域桥接",
+  "web/pond.js": "拖动人物到荷叶 + 随音乐跃出水面",
+  "package.json": "本地版本号（1.3.1 起）",
+  "package-lock.json": "本地版本号（1.3.1 起）",
+  "start-tangli.cmd": "本地启动脚本：版本检查 + Electron 启动",
+  "tools/local-version.cjs": "源码指纹驱动的版本自动提升",
+  "local-version.json": "版本状态与提升历史",
+  "本地定制说明.md": "本地定制功能说明",
+  "tools/local-sync.cjs": "官方升级对比与本机定制合并工具",
+};
+
+// ---------- 基础工具 ----------
+
+function run(cmd, args, opts = {}) {
+  const { allowMissing = false, ...spawnOpts } = opts;
+  let r;
+  try {
+    r = spawnSync(cmd, args, {
+      encoding: "utf8",
+      windowsHide: true,
+      maxBuffer: 128 * 1024 * 1024,
+      ...spawnOpts,
+    });
+  } catch (e) {
+    if (allowMissing) return { status: -1, stdout: "", stderr: "", error: e };
+    throw e;
+  }
+  if (r.error && !allowMissing) throw r.error;
+  return {
+    status: r.status == null ? -1 : r.status,
+    stdout: r.stdout || "",
+    stderr: r.stderr || "",
+    error: r.error,
+  };
+}
+
+function readJson(file) {
+  return JSON.parse(fs.readFileSync(file, "utf8"));
+}
+
+function writeJson(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(value, null, 2) + "\n", "utf8");
+}
+
+function stamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+function listFiles(dir, prefix = "") {
+  if (!fs.existsSync(dir)) return [];
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (IGNORED_DIRS.has(entry.name)) continue;
+    const rel = prefix ? prefix + "/" + entry.name : entry.name;
+    if (entry.isDirectory()) out.push(...listFiles(path.join(dir, entry.name), rel));
+    else if (entry.isFile() && !IGNORED_FILE_RE.test(entry.name)) out.push(rel);
+  }
+  return out.sort();
+}
+
+function hashFile(file) {
+  return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+}
+
+function copyFile(src, dst) {
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  fs.copyFileSync(src, dst);
+}
+
+function copyDir(src, dst) {
+  for (const rel of listFiles(src)) copyFile(path.join(src, rel), path.join(dst, rel));
+}
+
+function describe(rel) {
+  return DESCRIPTIONS[rel] || "";
+}
+
+// ---------- 状态与基线 ----------
+
+function requireState() {
+  if (!fs.existsSync(stateFile)) {
+    throw new Error("尚未建立官方基线，请先运行：node tools/local-sync.cjs init --archive <zip> --version <x.y.z>");
+  }
+  return readJson(stateFile);
+}
+
+function baselineDir(state) {
+  const rel = state.baseline.path || `.local-sync/baseline-v${state.baseline.version}`;
+  return path.resolve(root, rel);
+}
+
+function normalizeVersionText(text) {
+  try {
+    const j = JSON.parse(text);
+    j.version = VERSION_MARK;
+    if (j.packages && j.packages[""]) j.packages[""].version = VERSION_MARK;
+    return JSON.stringify(j, null, 2) + "\n";
+  } catch (_) {
+    return text;
+  }
+}
+
+function restoreVersionText(text, version) {
+  return text.split(VERSION_MARK).join(version);
+}
+
+function findPython() {
+  // 某些环境里 python --version 输出被拦截，改用可执行的 -c 探针。
+  for (const cmd of ["python", "py", "python3"]) {
+    const r = run(cmd, ["-c", "print('ok')"], { allowMissing: true });
+    if (/ok/.test(r.stdout)) return cmd;
+  }
+  throw new Error("未找到 Python（解压官方源码包需要 Python 的 zipfile 模块）");
+}
+
+function findCurl() {
+  for (const cmd of ["curl.exe", "curl"]) {
+    const r = run(cmd, ["--version"], { allowMissing: true });
+    if (/curl/i.test(r.stdout)) return cmd;
+  }
+  return null;
+}
+
+const PY_EXTRACT = [
+  "import sys, zipfile, os",
+  "src, dst = sys.argv[1], sys.argv[2]",
+  "z = zipfile.ZipFile(src)",
+  "names = z.namelist()",
+  "root = (names[0].split('/')[0] + '/') if names and '/' in names[0] else ''",
+  "n = 0",
+  "for info in z.infolist():",
+  "    name = info.filename",
+  "    if root and not name.startswith(root): continue",
+  "    rel = name[len(root):] if root else name",
+  "    if not rel or 'node_modules' in rel.split('/'): continue",
+  "    target = os.path.join(dst, rel.replace('/', os.sep))",
+  "    if info.is_dir():",
+  "        os.makedirs(target, exist_ok=True)",
+  "    else:",
+  "        os.makedirs(os.path.dirname(target), exist_ok=True)",
+  "        with open(target, 'wb') as f:",
+  "            f.write(z.read(info))",
+  "        n += 1",
+  "print('EXTRACTED', n)",
+].join("\n");
+
+function extractArchive(archive, dest) {
+  if (!fs.existsSync(archive)) throw new Error("源码包不存在：" + archive);
+  fs.mkdirSync(dest, { recursive: true });
+  const r = run(findPython(), ["-c", PY_EXTRACT, archive, dest]);
+  if (!/EXTRACTED/.test(r.stdout)) throw new Error("解压失败：" + (r.stderr || r.stdout).slice(0, 800));
+  return r.stdout.trim();
+}
+
+function classify(state) {
+  const baseDir = baselineDir(state);
+  const base = listFiles(baseDir);
+  const local = listFiles(root);
+  const baseSet = new Set(base);
+  const localSet = new Set(local);
+  const modified = [], same = [], deleted = [], added = [];
+
+  for (const rel of base) {
+    if (!localSet.has(rel)) { deleted.push(rel); continue; }
+    const bp = path.join(baseDir, rel), lp = path.join(root, rel);
+    if (hashFile(bp) === hashFile(lp)) same.push(rel);
+    else modified.push(rel);
+  }
+  for (const rel of local) if (!baseSet.has(rel)) added.push(rel);
+
+  return { base, local, baseSet, localSet, modified, same, deleted, added };
+}
+
+// ---------- 差异与合并 ----------
+
+function unifiedDiff(oldFile, newFile) {
+  const rel = (f) => path.relative(root, f).replace(/\\/g, "/");
+  const args = ["diff", "--no-index", "--unified=3", "--",
+    fs.existsSync(oldFile) ? rel(oldFile) : os.devNull,
+    fs.existsSync(newFile) ? rel(newFile) : os.devNull];
+  const r = run("git", args, { cwd: root, allowMissing: true });
+  if (r.status < 0) return "(git 不可用，无法生成 diff)\n";
+  return r.stdout;
+}
+
+function diffStat(text) {
+  let add = 0, del = 0;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\+\+\+|^---/.test(line)) continue;
+    if (line.startsWith("+")) add++;
+    else if (line.startsWith("-")) del++;
+  }
+  return { add, del };
+}
+
+function threeWayMerge(baseText, localText, upstreamText, label) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tangli-merge-"));
+  const a = path.join(tmp, "local");
+  const o = path.join(tmp, "base");
+  const b = path.join(tmp, "upstream");
+  fs.writeFileSync(a, localText, "utf8");
+  fs.writeFileSync(o, baseText, "utf8");
+  fs.writeFileSync(b, upstreamText, "utf8");
+  const r = run("git", ["merge-file", "-p", "--diff3",
+    "-L", label + "（本机）", "-L", label + "（官方基线）", "-L", label + "（官方新版）",
+    a, o, b], { cwd: root, allowMissing: true });
+  if (r.status < 0 || (!r.stdout && r.stderr)) throw new Error("git merge-file 不可用：" + r.stderr.slice(0, 200));
+  // 不依赖退出码（本机恒为误报码），直接检测冲突标记。
+  const count = (r.stdout.match(/^<{7}/gm) || []).length;
+  return { text: r.stdout, conflicts: count > 0, count };
+}
+
+// ---------- 报告 ----------
+
+function table(rows) {
+  if (!rows.length) return "_（无）_\n";
+  const widths = rows[0].map((_, i) => Math.max(...rows.map((r) => String(r[i]).length)));
+  const line = (cells) => "| " + cells.map((c, i) => String(c).padEnd(widths[i])).join(" | ") + " |";
+  const out = [line(rows[0]), "| " + widths.map((w) => "-".repeat(w)).join(" | ") + " |"];
+  for (const r of rows.slice(1)) out.push(line(r));
+  return out.join("\n") + "\n";
+}
+
+function generateDiffReport(state) {
+  const c = classify(state);
+  const dir = path.join(reportsDir, "diff-" + stamp());
+  const diffDir = path.join(dir, "diffs");
+  fs.mkdirSync(diffDir, { recursive: true });
+  const baseDir = baselineDir(state);
+
+  const rows = [["文件", "类型", "+行", "-行", "说明"]];
+  for (const rel of c.modified) {
+    const text = unifiedDiff(path.join(baseDir, rel), path.join(root, rel));
+    const st = diffStat(text);
+    fs.writeFileSync(path.join(diffDir, rel.replace(/[\\/]/g, "_") + ".diff"), text, "utf8");
+    rows.push([rel, "本机修改", "+" + st.add, "-" + st.del, describe(rel)]);
+  }
+  for (const rel of c.added) rows.push([rel, "本机新增", "", "", describe(rel)]);
+  for (const rel of c.deleted) rows.push([rel, "本机缺失", "", "", "官方基线中存在，本机已删除"]);
+
+  const md = [
+    "# 塘里 · 本机定制对比记录",
+    "",
+    "- 生成时间：" + new Date().toLocaleString("zh-CN"),
+    "- 官方基线：**v" + state.baseline.version + "**（" + state.baseline.tag + "）",
+    "- 本机版本：**" + state.localVersion + "**",
+    "- 基线路径：`" + state.baseline.path + "`",
+    "- 跟踪文件：" + c.base.length + " 个；未改动 " + c.same.length + " 个",
+    "",
+    "## 本机相对官方基线的变更",
+    "",
+    table(rows),
+    "## 逐文件 diff",
+    "",
+    "完整 unified diff 见 `diffs/` 目录，文件名把路径分隔符替换为 `_`。",
+    "",
+  ].join("\n");
+  fs.writeFileSync(path.join(dir, "local-vs-official.md"), md, "utf8");
+  return { dir, md, classify: c };
+}
+
+async function fetchLatest() {
+  const url = "https://api.github.com/repos/" + REPO + "/releases/latest";
+  const res = await fetch(url, {
+    headers: { "User-Agent": "tangli-local-sync", Accept: "application/vnd.github+json" },
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new Error("GitHub API 返回 HTTP " + res.status);
+  const j = await res.json();
+  const tag = String(j.tag_name || "");
+  return {
+    version: tag.replace(/^v/, ""),
+    tag,
+    publishedAt: j.published_at || "",
+    url: j.html_url || "",
+    body: (j.body || "").slice(0, 4000),
+  };
+}
+
+async function downloadArchive(version, dest, tag) {
+  const t = tag || ("v" + version);
+  const url = "https://codeload.github.com/" + REPO + "/zip/refs/tags/" + encodeURIComponent(t);
+  const curl = findCurl();
+  let r;
+  if (curl) {
+    r = run(curl, ["--ssl-no-revoke", "--fail", "--location", "--retry", "3",
+      "--output", dest, url], { timeout: 600000, allowMissing: true });
+    // 本机退出码误报，以文件是否真实落地为准。
+    if (fs.existsSync(dest) && fs.statSync(dest).size > 1024 * 1024) return;
+  }
+  // fallback: Node fetch
+  const res = awaitFetch(url);
+  if (!res.ok) throw new Error("下载官方源码包失败：HTTP " + res.status);
+  const buf = Buffer.from(await res.arrayBuffer());
+  fs.writeFileSync(dest, buf);
+}
+
+// Node 18+ 内置 fetch；用 promise 包装避免顶层 await 兼容问题
+function awaitFetch(url) {
+  return fetch(url, { signal: AbortSignal.timeout(600000) });
+}
+
+function buildMerge(state, upstreamDir, upstreamVersion, tag) {
+  const baseDir = baselineDir(state);
+  const c = classify(state);
+  const dir = path.join(previewsDir, "sync-" + stamp());
+  const upstreamFiles = listFiles(upstreamDir);
+  const mergedDir = path.join(dir, "merged");
+  const conflictDir = path.join(dir, "conflicts");
+  fs.mkdirSync(conflictDir, { recursive: true });
+
+  copyDir(upstreamDir, mergedDir);
+
+  const localSet = c.localSet;
+  const mergedRows = [];
+  const conflicts = [];
+  const preserved = [];
+
+  for (const rel of upstreamFiles) {
+    const bp = path.join(baseDir, rel);
+    const up = path.join(upstreamDir, rel);
+    const mp = path.join(mergedDir, rel);
+    if (fs.existsSync(bp) && c.modified.includes(rel)) {
+      let b = fs.readFileSync(bp, "utf8");
+      let l = fs.readFileSync(path.join(root, rel), "utf8");
+      let u = fs.readFileSync(up, "utf8");
+      const managed = VERSION_FILES.has(rel);
+      if (managed) { b = normalizeVersionText(b); l = normalizeVersionText(l); u = normalizeVersionText(u); }
+      const res = threeWayMerge(b, l, u, rel);
+      let out = managed ? restoreVersionText(res.text, state.localVersion) : res.text;
+      fs.mkdirSync(path.dirname(mp), { recursive: true });
+      fs.writeFileSync(mp, out, "utf8");
+      mergedRows.push([rel, res.conflicts ? "有冲突" : "自动合并", describe(rel)]);
+      if (res.conflicts) {
+        conflicts.push({ file: rel, kind: "内容冲突", hint: res.count + " 处" });
+        fs.writeFileSync(path.join(conflictDir, rel.replace(/[\\/]/g, "_") + ".txt"), out, "utf8");
+      }
+    } else if (c.modified.includes(rel)) {
+      mergedRows.push([rel, "采用官方新版", describe(rel)]);
+    }
+  }
+
+  for (const rel of c.added) {
+    const mp = path.join(mergedDir, rel);
+    if (fs.existsSync(mp)) {
+      conflicts.push({ file: rel, kind: "新增冲突", hint: "本机新增文件与官方新版同名" });
+      fs.writeFileSync(path.join(conflictDir, rel.replace(/[\\/]/g, "_") + ".local"), fs.readFileSync(path.join(root, rel)));
+    } else {
+      copyFile(path.join(root, rel), mp);
+      mergedRows.push([rel, "保留本机新增", describe(rel)]);
+    }
+  }
+
+  // 官方删除但本机保留未修改的文件：不删本机文件，写回预览并标注
+  for (const rel of c.base) {
+    if (!upstreamFiles.includes(rel) && localSet.has(rel) && !c.modified.includes(rel)) {
+      copyFile(path.join(root, rel), path.join(mergedDir, rel));
+      preserved.push(rel);
+    }
+  }
+
+  const officialRows = [["文件", "变更", "说明"]];
+  const baseSet = c.baseSet;
+  for (const rel of upstreamFiles) {
+    if (!baseSet.has(rel)) officialRows.push([rel, "官方新增", ""]);
+    else if (hashFile(path.join(baseDir, rel)) !== hashFile(path.join(upstreamDir, rel))) officialRows.push([rel, "官方修改", ""]);
+  }
+  for (const rel of c.base) if (!upstreamFiles.includes(rel)) officialRows.push([rel, "官方删除", "本机保留（未自动删除）"]);
+
+  const md = [
+    "# 塘里 · 官方升级对比与合并记录",
+    "",
+    "- 生成时间：" + new Date().toLocaleString("zh-CN"),
+    "- 官方基线：**v" + state.baseline.version + "**",
+    "- 官方新版：**v" + upstreamVersion + "**（" + tag + "）",
+    "- 本机版本：**" + state.localVersion + "**",
+    "- 合并预览：`" + path.relative(root, dir).replace(/\\/g, "/") + "/merged`",
+    "- 冲突数量：**" + conflicts.length + "**" + (conflicts.length ? "（存在冲突，禁止自动应用，需人工处理）" : "（可安全应用）"),
+    "",
+    "## 一、官方版本的变更（v" + state.baseline.version + " → v" + upstreamVersion + "）",
+    "",
+    table(officialRows),
+    "## 二、本机定制清单（相对 v" + state.baseline.version + "）",
+    "",
+    table((() => { const r = [["文件", "类型", "说明"]]; for (const rel of c.modified) r.push([rel, "本机修改", describe(rel)]); for (const rel of c.added) r.push([rel, "本机新增", describe(rel)]); for (const rel of c.deleted) r.push([rel, "本机缺失", ""]); return r; })()),
+    "## 三、合并结果",
+    "",
+    "共 " + (upstreamFiles.length + c.added.length) + " 个文件：自动合并 " +
+      mergedRows.filter((r) => r[1] === "自动合并").length + " 个，保留本机新增 " +
+      mergedRows.filter((r) => r[1] === "保留本机新增").length + " 个，官方原样 " +
+      (upstreamFiles.length - mergedRows.filter((r) => r[1] === "自动合并" || r[1] === "采用官方新版").length) + " 个。",
+    "",
+    table(mergedRows),
+    "## 四、冲突详情",
+    "",
+    conflicts.length ? table([["文件", "类型", "详情"], ...conflicts.map((x) => [x.file, x.kind, x.hint])]) : "_无冲突_",
+    "",
+    preserved.length ? "## 五、保留项\n\n以下文件官方已删除或本机缺失，本工具未自动删除，请人工确认：\n\n" + preserved.map((x) => "- `" + x + "`").join("\n") + "\n" : "",
+    "应用方式：`node tools/local-sync.cjs sync --version " + upstreamVersion + " --apply`（仅在无冲突时允许）。",
+    "",
+  ].join("\n");
+  fs.writeFileSync(path.join(dir, "upgrade-report.md"), md, "utf8");
+
+  return { dir, mergedDir, upstreamDir, conflicts, md, classify: c, officialRows };
+}
+
+function applyMerge(plan, state, upstreamVersion, tag) {
+  if (plan.conflicts.length) throw new Error("存在 " + plan.conflicts.length + " 处冲突，已拒绝自动应用。请先查看 " + path.join(plan.dir, "upgrade-report.md"));
+  const backup = path.join(backupsDir, "pre-sync-" + stamp());
+  fs.mkdirSync(backup, { recursive: true });
+  const files = listFiles(root);
+  for (const rel of files) copyFile(path.join(root, rel), path.join(backup, rel));
+
+  for (const rel of listFiles(plan.mergedDir)) copyFile(path.join(plan.mergedDir, rel), path.join(root, rel));
+
+  const newBaseRel = ".local-sync/baseline-v" + upstreamVersion;
+  const newBaseDir = path.resolve(root, newBaseRel);
+  copyDir(plan.upstreamDir, newBaseDir);
+  state.baseline = {
+    version: upstreamVersion,
+    tag,
+    path: newBaseRel,
+    source: "https://github.com/" + REPO,
+    capturedAt: new Date().toISOString(),
+  };
+  state.history.push({
+    from: plan.classify && state.baseline ? state.baseline.version : "",
+    to: upstreamVersion,
+    at: new Date().toISOString(),
+    backup: path.relative(root, backup).replace(/\\/g, "/"),
+    report: path.relative(root, path.join(plan.dir, "upgrade-report.md")).replace(/\\/g, "/"),
+  });
+  writeJson(stateFile, state);
+
+  // 源码变化后由版本脚本自动 +1
+  const vres = run(process.execPath, [path.join(root, "tools", "local-version.cjs")], { cwd: root, allowMissing: true });
+  const after = readJson(stateFile);
+  try {
+    after.localVersion = readJson(path.join(root, "package.json")).version;
+    writeJson(stateFile, after);
+  } catch (_) {}
+  return { backup, versionScript: okExit(vres) || /bump/i.test(vres.stdout) ? "ok" : "skipped(" + vres.status + ")" };
+}
+
+// ---------- 命令 ----------
+
+function cmdStatus() {
+  const state = requireState();
+  const c = classify(state);
+  console.log("官方基线 : v" + state.baseline.version + " (" + state.baseline.tag + ")");
+  console.log("本机版本 : " + state.localVersion);
+  console.log("基线路径 : " + state.baseline.path);
+  console.log("跟踪文件 : " + c.base.length + " 个");
+  console.log("本机修改 : " + c.modified.length + " 个 -> " + (c.modified.join(", ") || "无"));
+  console.log("本机新增 : " + c.added.length + " 个 -> " + (c.added.join(", ") || "无"));
+  console.log("本机缺失 : " + c.deleted.length + " 个 -> " + (c.deleted.join(", ") || "无"));
+  if (state.history && state.history.length) {
+    console.log("同步历史 : " + state.history.length + " 次，最近 " + JSON.stringify(state.history[state.history.length - 1]));
+  }
+}
+
+function cmdDiff() {
+  const state = requireState();
+  const r = generateDiffReport(state);
+  console.log("对比记录已生成：" + path.relative(root, r.dir).replace(/\\/g, "/"));
+  console.log("  报告：" + path.relative(root, path.join(r.dir, "local-vs-official.md")).replace(/\\/g, "/"));
+  console.log("  修改文件：" + r.classify.modified.length + "，新增：" + r.classify.added.length + "，缺失：" + r.classify.deleted.length);
+}
+
+async function cmdCheck() {
+  const state = requireState();
+  const latest = await fetchLatest();
+  console.log("官方基线 : v" + state.baseline.version);
+  console.log("本机版本 : " + state.localVersion);
+  console.log("官方最新 : v" + latest.version + " (" + latest.tag + ")");
+  console.log("发布时间 : " + latest.publishedAt);
+  console.log("发布页面 : " + latest.url);
+  console.log("是否有新版本 : " + (latest.version !== state.baseline.version ? "是" : "否（与基线一致）"));
+  if (latest.body) console.log("\n发布说明摘录：\n" + latest.body.split("\n").slice(0, 20).join("\n"));
+}
+
+function parseArgs(argv) {
+  const out = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith("--")) {
+      const key = a.slice(2);
+      if (["apply", "force", "quiet"].includes(key)) out[key] = true;
+      else if (i + 1 < argv.length) { out[key] = argv[++i]; }
+      else out[key] = true;
+    } else out._.push(a);
+  }
+  return out;
+}
+
+function cmdInit(args) {
+  if (!args.archive || !args.version) throw new Error("init 需要 --archive <zip> 与 --version <x.y.z>");
+  const version = String(args.version).replace(/^v/, "");
+  const rel = ".local-sync/baseline-v" + version;
+  const dest = path.resolve(root, rel);
+  const info = extractArchive(path.resolve(args.archive), dest);
+  let pkgVersion = version;
+  try { pkgVersion = readJson(path.join(dest, "package.json")).version || version; } catch (_) {}
+  const state = {
+    schema: 1,
+    baseline: {
+      version: pkgVersion,
+      tag: "v" + version,
+      path: rel,
+      source: "https://github.com/" + REPO,
+      capturedAt: new Date().toISOString(),
+    },
+    localVersion: readJson(path.join(root, "package.json")).version,
+    history: [],
+    updatedAt: new Date().toISOString(),
+  };
+  writeJson(stateFile, state);
+  console.log(info);
+  console.log("基线已建立：v" + pkgVersion + " -> " + rel);
+}
+
+async function cmdSync(args) {
+  const state = requireState();
+  let version = args.version ? String(args.version).replace(/^v/, "") : null;
+  let tag = version ? "v" + version : null;
+  let archive = args.archive ? path.resolve(args.archive) : null;
+
+  if (!version && !archive) {
+    const latest = await fetchLatest();
+    version = latest.version;
+    tag = latest.tag;
+    console.log("GitHub 检测到官方最新版：v" + version);
+  }
+  if (archive && !version) throw new Error("使用 --archive 时必须同时提供 --version");
+  if (!version) throw new Error("无法确定官方版本");
+
+  if (!archive) {
+    archive = path.join(os.tmpdir(), "tangli-official-" + version + ".zip");
+    console.log("正在下载官方源码包 v" + version + " ...");
+    await downloadArchive(version, archive, tag);
+  }
+  const planDir = path.join(previewsDir, "src-" + stamp());
+  const upstreamDir = path.join(planDir, "upstream");
+  console.log("解压官方源码...");
+  extractArchive(archive, upstreamDir);
+
+  let upstreamVersion = version;
+  try { upstreamVersion = readJson(path.join(upstreamDir, "package.json")).version || version; } catch (_) {}
+
+  console.log("对比并合并本机定制...");
+  const plan = buildMerge(state, upstreamDir, upstreamVersion, tag || ("v" + version));
+  console.log("升级报告：" + path.relative(root, path.join(plan.dir, "upgrade-report.md")).replace(/\\/g, "/"));
+  console.log("官方变更文件：" + Math.max(0, plan.officialRows.length - 1));
+  console.log("合并冲突：" + plan.conflicts.length);
+
+  if (args.apply) {
+    if (plan.conflicts.length && !args.force) {
+      console.error("存在冲突，已拒绝 --apply。请查看报告并手动处理后使用 rebase。");
+      return;
+    }
+    const applied = applyMerge(plan, state, upstreamVersion, tag || ("v" + version));
+    console.log("已应用合并结果到 " + root);
+    console.log("自动备份：" + path.relative(root, applied.backup).replace(/\\/g, "/"));
+    console.log("版本脚本：" + applied.versionScript);
+    console.log("新基线：v" + upstreamVersion);
+  } else {
+    console.log("这是 dry-run，未修改项目文件。确认报告后加 --apply 应用。");
+  }
+}
+
+function cmdRebase(args) {
+  if (!args.archive || !args.version) throw new Error("rebase 需要 --archive <zip> 与 --version <x.y.z>");
+  const state = requireState();
+  const version = String(args.version).replace(/^v/, "");
+  const rel = ".local-sync/baseline-v" + version;
+  const dest = path.resolve(root, rel);
+  const info = extractArchive(path.resolve(args.archive), dest);
+  state.baseline = {
+    version,
+    tag: "v" + version,
+    path: rel,
+    source: "https://github.com/" + REPO,
+    capturedAt: new Date().toISOString(),
+  };
+  state.updatedAt = new Date().toISOString();
+  writeJson(stateFile, state);
+  console.log(info);
+  console.log("基线已更新为 v" + version + "（本机源码未改动）");
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const cmd = args._[0] || "status";
+  switch (cmd) {
+    case "status": cmdStatus(); break;
+    case "diff": cmdDiff(); break;
+    case "check": await cmdCheck(); break;
+    case "init": cmdInit(args); break;
+    case "sync": await cmdSync(args); break;
+    case "rebase": cmdRebase(args); break;
+    default:
+      console.log("用法：node tools/local-sync.cjs <status|diff|check|init|sync|rebase> [options]");
+  }
+}
+
+main().catch((e) => {
+  console.error("ERROR: " + (e && e.message ? e.message : String(e)));
+  process.exitCode = 1;
+});
