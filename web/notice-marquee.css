@@ -1,0 +1,63 @@
+/* 通知走马灯提醒条带：宽度 1/3 屏宽、位于桌面图标第二行附近，
+   两端渐隐（高透明度）、中间完全不透明，文字自右向左滚动 5 次。 */
+.notice-marquee {
+  --nm-width: 33.3333vw;
+  --nm-left: 33.3333vw;
+  --nm-top: 14vh;
+  --nm-height: 44px;
+  --nm-font: 18px;
+  --nm-duration: 6000ms;
+  --nm-repeats: 5;
+  --nm-mask: linear-gradient(90deg, transparent 0%, #000 24%, #000 76%, transparent 100%);
+  position: fixed;
+  left: var(--nm-left);
+  top: var(--nm-top);
+  width: var(--nm-width);
+  height: var(--nm-height);
+  z-index: 45;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  -webkit-mask-image: var(--nm-mask);
+  mask-image: var(--nm-mask);
+}
+
+/* 两端透明度高、中间透明度为 0 的可视化底色（极淡，仅用于承载文字可读性） */
+.notice-marquee::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.22) 24%,
+    rgba(255, 255, 255, 0.5) 50%,
+    rgba(255, 255, 255, 0.22) 76%,
+    rgba(255, 255, 255, 0) 100%);
+}
+
+.nm-track {
+  position: absolute;
+  left: 0;
+  white-space: nowrap;
+  font-size: var(--nm-font);
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  color: #1e4e46;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.95), 0 0 10px rgba(255, 255, 255, 0.85);
+  will-change: transform;
+}
+
+.nm-track.run {
+  animation: nm-scroll var(--nm-duration) linear var(--nm-repeats);
+}
+
+@keyframes nm-scroll {
+  from { transform: translateX(var(--nm-width)); }
+  to   { transform: translateX(-100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nm-track.run { animation-duration: 12000ms; }
+}

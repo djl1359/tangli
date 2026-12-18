@@ -1,0 +1,113 @@
+"use strict";
+// Electron 端到端烟测：池塘设置面板布局优化。
+// 断言：两列卡片式分区等高、无纵向滚动、版本信息与关键控件均在可视区内；
+// 窄屏(<760px)自动回退为单列堆叠且不丢失任何控件。
+const electron = require("electron");
+const fs = require("node:fs");
+const path = require("node:path");
+const Module = require("node:module");
+
+const root = path.resolve(__dirname, "..");
+const profile = path.join(root, "dist", "fish-settings-layout-profile");
+const result = path.join(root, "dist", "fish-settings-layout-smoke.json");
+fs.mkdirSync(profile, { recursive: true });
+electron.app.setPath("appData", profile);
+
+const entry = path.join(root, "main.js");
+const instrument = `
+app.whenReady().then(() => {
+  win.show = () => {}; win.showInactive = () => {}; win.focus = () => {};
+  setTimeout(async () => {
+    try {
+      runPs = async () => "OK detached=1";
+      startDeskInput = () => {}; stopDeskInput = () => {};
+      registerWallpaperHotkey = () => {}; unregisterWallpaperHotkey = () => {};
+      balloon = () => {}; writePref = () => {};
+      noticeEnabled = false; stopNoticeWatcher();
+      await new Promise((resolve) => {
+        if (win.webContents.isLoading()) win.webContents.once('did-finish-load', resolve);
+        else resolve();
+      });
+
+      const measure = \`(() => {
+        const ov = document.getElementById('overlay-fish');
+        ov.classList.remove('hidden');
+        const box = document.getElementById('fish-counts');
+        if (!box.children.length) {
+          const names = ['锦鲤','金鱼','孔雀鱼','斗鱼','斑马鱼','神仙鱼','灯鱼'];
+          for (const n of names) {
+            const row = document.createElement('div'); row.className='fish-row';
+            row.innerHTML = '<div class="fish-portrait"></div><div><div class="fish-name">'+n+'</div><div class="fish-detail">温和 · 群游</div></div><div class="fish-stepper"><button>−</button><input type="number" value="3"><button>+</button></div>';
+            box.appendChild(row);
+          }
+        }
+        const body = ov.querySelector('.fish-settings-body');
+        const panel = ov.querySelector('.panel-fish');
+        const a = ov.querySelector('.fish-col-a');
+        const b = ov.querySelector('.fish-col-b');
+        const r = (el) => { const x = el.getBoundingClientRect(); return { x: Math.round(x.x), y: Math.round(x.y), w: Math.round(x.width), h: Math.round(x.height), bottom: Math.round(x.bottom) }; };
+        const br = r(body), ar = r(a), cr = r(b);
+        const ca = getComputedStyle(a), cb = getComputedStyle(b);
+        const keyIds = ['fish-counts','fish-size','fish-save','journal-skin-swatches','journal-skin-opacity',
+                        'journal-skin-reset','clock-skin-font','clock-skin-opacity','version-upstream','version-local',
+                        'performance-mode','music-rhythm','fish-info','beauty-style-setting'];
+        // 条件显示或位于 footer 的控件不参与「滚动区内可见」判定，另由存在性与 footer 断言覆盖
+        const visibleIds = ['fish-counts','fish-size','journal-skin-swatches','journal-skin-opacity',
+                            'clock-skin-font','clock-skin-opacity','version-upstream','version-local',
+                            'performance-mode','music-rhythm','fish-info'];
+        const ids = {};
+        for (const id of keyIds) ids[id] = !!document.getElementById(id);
+        const pr = r(panel);
+        const inBody = (el) => { const x = el.getBoundingClientRect(); return x.top >= br.y - 2 && x.bottom <= br.bottom + 2; };
+        const inPanel = (el) => { const x = el.getBoundingClientRect(); return x.width > 0 && x.top >= pr.y - 2 && x.bottom <= pr.bottom + 2; };
+        const version = ov.querySelector('.version-info');
+        const footer = ov.querySelector('.fish-settings-footer');
+        return {
+          viewport: { w: innerWidth, h: innerHeight },
+          panel: r(panel),
+          body: { ...br, clientH: body.clientHeight, scrollH: body.scrollHeight,
+                  gridCols: getComputedStyle(body).gridTemplateColumns,
+                  overflowY: getComputedStyle(body).overflowY },
+          colA: { ...ar, background: ca.backgroundColor, radius: ca.borderTopLeftRadius },
+          colB: { ...cr, background: cb.backgroundColor, radius: cb.borderTopLeftRadius },
+          versionInBody: inBody(version),
+          footerInViewport: r(footer).bottom <= innerHeight,
+          ids,
+          keyVisible: visibleIds.every((id) => { const el = document.getElementById(id); return el && inPanel(el); }),
+        };
+      })()\`;
+
+      const wide = await win.webContents.executeJavaScript(measure);
+      // 用 CDP 覆盖设备指标触发 @media (min-width:760px)，避免改动被桌面附着逻辑锁定的窗口尺寸
+      win.webContents.debugger.attach('1.3');
+      await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride',
+        { width: 700, height: 900, deviceScaleFactor: 1, mobile: false });
+      await new Promise((r) => setTimeout(r, 500));
+      const narrow = await win.webContents.executeJavaScript(measure);
+      await win.webContents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
+      win.webContents.debugger.detach();
+
+      const allIds = Object.values(wide.ids).every(Boolean) && Object.values(narrow.ids).every(Boolean);
+      const pass =
+        wide.body.scrollH <= wide.body.clientH + 1 &&
+        wide.body.gridCols.split(' ').length === 2 &&
+        wide.colA.h === wide.colB.h &&
+        wide.colA.radius !== '0px' && wide.colA.background !== 'rgba(0, 0, 0, 0)' &&
+        wide.versionInBody && wide.footerInViewport && wide.keyVisible &&
+        narrow.body.gridCols.split(' ').length === 1 &&
+        narrow.footerInViewport && allIds;
+
+      const expected = { wide, narrow, allIds };
+      if (!pass) throw new Error('fish settings layout mismatch: ' + JSON.stringify(expected));
+      fs.writeFileSync(${JSON.stringify(result)}, JSON.stringify({ ok: true, expected }, null, 2));
+      app.quit();
+    } catch (error) {
+      fs.writeFileSync(${JSON.stringify(result)}, JSON.stringify({ ok: false, error: String(error.stack || error) }));
+      app.exit(1);
+    }
+  }, 2400);
+});`;
+const target = new Module(entry, module);
+target.filename = entry;
+target.paths = Module._nodeModulePaths(root);
+target._compile(fs.readFileSync(entry, "utf8") + instrument, entry);

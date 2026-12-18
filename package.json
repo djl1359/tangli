@@ -1,6 +1,6 @@
 {
   "name": "bitan-pond",
-  "version": "1.4.12",
+  "version": "1.4.15",
   "description": "塘里：会跟着天气变化的桌面池塘",
   "main": "main.js",
   "author": "local",
@@ -8,7 +8,7 @@
   "scripts": {
     "start": "electron .",
     "check:updates": "node tools/check-update-config.cjs",
-    "test": "node --test test/fish-gift.test.cjs test/seasons.test.cjs test/season-render.test.cjs test/fish-species.test.cjs test/fish-motion.test.cjs test/fish-formation.test.cjs test/boss-activity.test.cjs test/boss-dance.test.cjs test/pond-performance.test.cjs test/performance-governor.test.cjs test/music-beat.test.cjs test/friend-outfit.test.cjs test/updater.test.cjs test/update-handoff.test.cjs test/update-launch.test.cjs test/installer.test.cjs test/desktop-layout.test.cjs test/native-desktop.test.cjs test/dock.test.cjs test/china-cities.test.cjs",
+    "test": "node --test test/fish-gift.test.cjs test/seasons.test.cjs test/season-render.test.cjs test/fish-species.test.cjs test/fish-motion.test.cjs test/fish-formation.test.cjs test/boss-activity.test.cjs test/boss-dance.test.cjs test/pond-performance.test.cjs test/performance-governor.test.cjs test/music-beat.test.cjs test/friend-outfit.test.cjs test/updater.test.cjs test/update-handoff.test.cjs test/update-launch.test.cjs test/installer.test.cjs test/desktop-layout.test.cjs test/native-desktop.test.cjs test/dock.test.cjs test/china-cities.test.cjs test/release-notes.test.cjs test/update-center.test.cjs test/notice-marquee.test.cjs test/notice-settings.test.cjs",
     "dist": "electron-builder --win portable"
   },
   "build": {
@@ -37,6 +37,16 @@
       "update-feed.js",
       "update-settings.js",
       "update-channel.json",
+      "release-notes.js",
+      "release-notes.json",
+      "update-center.js",
+      "update-center-preload.js",
+      "silent-installer.js",
+      "silent-install.ps1",
+      "notice-watch.ps1",
+      "notice-monitor.js",
+      "notice-marquee.js",
+      "notice-settings.js",
       "portable-update.ps1",
       "wallpaper.ps1",
       "desk-input.cs",

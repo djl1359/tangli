@@ -1,0 +1,170 @@
+"use strict";
+
+// 更新中心弹窗的纯函数模型构造器。
+// 设计要点：
+//   1. 同时展示四个版本：当前定制版 / 定制版最新版 / 当前原版基线 / 原版最新版；
+//   2. 仅「定制版最新版」可点击 → 触发自动下载 + 静默安装（由主进程执行）；
+//   3. 「原版最新版本」仅作参考，绝不可一键安装：安装原版会用原版 app.asar 覆盖本地定制功能；
+//   4. 保留「原版完整说明」「定制版完整说明」两个纯跳转按钮；
+//   5. 所有逻辑无副作用、不触碰网络与进程，便于单元测试。
+
+const { parseVersion, compareVersions } = require("./updater");
+
+const DEFAULT_CONFIG = Object.freeze({
+  original: Object.freeze({
+    version: "1.4.1",
+    repository: "https://github.com/devin2255/tangli",
+  }),
+  custom: Object.freeze({
+    repository: "https://github.com/djl1359/tangli",
+  }),
+});
+
+function normalizeVersion(value) {
+  return String(value == null ? "" : value).trim().replace(/^v/i, "");
+}
+
+function parseTag(release) {
+  if (!release || typeof release !== "object") return "";
+  const raw = release.tag_name ?? release.tag ?? release.name ?? "";
+  return normalizeVersion(String(raw).trim().split(/\s+/)[0]);
+}
+
+// 比较是否 newer > current；版本号非法时返回 null（不触发更新）。
+function isNewer(newer, current) {
+  const a = parseVersion(newer), b = parseVersion(current);
+  if (!a || !b) return null;
+  try { return compareVersions(a.join("."), b.join(".")) > 0; }
+  catch (_) { return null; }
+}
+
+function releaseTagURL(repository, version) {
+  const base = String(repository || "").replace(/\/+$/, "");
+  const tag = normalizeVersion(version);
+  return tag ? `${base}/releases/tag/v${tag}` : `${base}/releases`;
+}
+
+// GitHub Release 中安装包资产名遵循 Tangli-v<version>-Setup.exe。
+function setupAssetName(version, flavor = "custom") {
+  const tag = normalizeVersion(version);
+  if (!tag) return "";
+  return flavor === "original" ? `Tangli-v${tag}-Setup.exe` : `Tangli-v${tag}-Setup.exe`;
+}
+
+function setupAssetURL(repository, version, flavor = "custom") {
+  const base = String(repository || "").replace(/\/+$/, "");
+  const name = setupAssetName(version, flavor);
+  if (!base || !name) return "";
+  return `${base}/releases/download/v${normalizeVersion(version)}/${name}`;
+}
+
+function findSetupAsset(release, version, flavor = "custom") {
+  const name = setupAssetName(version, flavor);
+  const assets = release && Array.isArray(release.assets) ? release.assets : [];
+  return assets.find((asset) => asset && asset.name === name) || null;
+}
+
+// 解析 SHA256SUMS.txt 中某一行的哈希（格式：<64hex>  <文件名>）。
+function parseSha256Sums(text, fileName) {
+  const target = String(fileName || "");
+  const lines = String(text || "").split(/\r?\n/);
+  for (const line of lines) {
+    const match = /^\s*([a-fA-F0-9]{64})\s+\*?(.+?)\s*$/.exec(line);
+    if (!match) continue;
+    const name = match[2].replace(/^\.\//, "").trim();
+    if (name === target || name.endsWith("/" + target)) return match[1].toLowerCase();
+  }
+  return "";
+}
+
+const ROWS = Object.freeze({
+  current: "current",
+  customLatest: "customLatest",
+  originalCurrent: "originalCurrent",
+  originalLatest: "originalLatest",
+});
+
+function buildUpdateCenterModel({
+  customVersion,
+  customLatest,
+  originalBaseline,
+  originalLatest,
+  config = DEFAULT_CONFIG,
+  customRelease = null,
+  originalRelease = null,
+} = {}) {
+  const custom = normalizeVersion(customVersion);
+  if (!custom) throw new Error("缺少定制版当前版本号");
+
+  const customRepo = (config.custom && config.custom.repository) || DEFAULT_CONFIG.custom.repository;
+  const originalRepo = (config.original && config.original.repository) || DEFAULT_CONFIG.original.repository;
+  const fallbackOriginal = normalizeVersion(config.original && config.original.version) || DEFAULT_CONFIG.original.version;
+
+  const customLatestV = normalizeVersion(customLatest) || custom;
+  const originalCurrentV = normalizeVersion(originalBaseline) || fallbackOriginal;
+  const originalLatestV = normalizeVersion(originalLatest) || fallbackOriginal;
+
+  const customUpdatable = isNewer(customLatestV, custom) === true;
+  const originalUpdatable = isNewer(originalLatestV, originalCurrentV) === true;
+
+  // 原版最新版本仅作信息展示，永不提供一键安装：安装原版 Setup.exe 会用原版
+  // app.asar 覆盖定制版，造成本地定制功能全部丢失。只有定制版最新版可点击更新。
+  const rows = [
+    { key: ROWS.current, label: "当前版本（定制版）：", value: custom, clickable: false },
+    { key: ROWS.customLatest, label: "当前最新版本（定制版）：", value: customLatestV,
+      clickable: customUpdatable, target: customUpdatable ? "custom" : null },
+    { key: ROWS.originalCurrent, label: "当前原版版本：", value: originalCurrentV, clickable: false },
+    { key: ROWS.originalLatest, label: "原版最新版本：", value: originalLatestV,
+      clickable: false, target: null, referenceOnly: true },
+  ];
+
+  const buttons = [
+    { label: "原版完整说明", url: releaseTagURL(originalRepo, originalLatestV), target: "notes-original" },
+    { label: "定制版完整说明", url: releaseTagURL(customRepo, customLatestV), target: "notes-custom" },
+  ];
+
+  // 仅生成定制版安装目标；原版永不进入安装目标，从源头阻断覆盖定制版。
+  const installTargets = {};
+  if (customUpdatable) {
+    installTargets.custom = {
+      version: customLatestV,
+      name: setupAssetName(customLatestV, "custom"),
+      url: setupAssetURL(customRepo, customLatestV, "custom"),
+      releaseURL: releaseTagURL(customRepo, customLatestV),
+      asset: findSetupAsset(customRelease, customLatestV, "custom"),
+    };
+  }
+
+  return Object.freeze({
+    upToDate: !customUpdatable,
+    customUpdatable,
+    // 原版是否更新仅用于提示文案，不驱动任何安装行为。
+    originalUpdatable,
+    // 原版一键安装已禁用：安装原版会覆盖本地定制功能。
+    originalInstallDisabled: true,
+    originalNotice: originalUpdatable
+      ? "原版有新版本，仅供查看说明；请勿用原版覆盖安装，否则本地定制功能将全部丢失。"
+      : "",
+    versions: Object.freeze({
+      custom, customLatest: customLatestV, originalCurrent: originalCurrentV, originalLatest: originalLatestV,
+    }),
+    rows: Object.freeze(rows.map((row) => Object.freeze(row))),
+    buttons: Object.freeze(buttons.map((button) => Object.freeze(button))),
+    installTargets: Object.freeze(installTargets),
+    title: customUpdatable ? "发现新版本" : "当前已是最新版本",
+  });
+}
+
+module.exports = {
+  DEFAULT_CONFIG,
+  ROWS,
+  normalizeVersion,
+  parseTag,
+  isNewer,
+  releaseTagURL,
+  setupAssetName,
+  setupAssetURL,
+  findSetupAsset,
+  parseSha256Sums,
+  buildUpdateCenterModel,
+};

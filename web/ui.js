@@ -533,9 +533,37 @@
     if (status) status.textContent = "";
   }
 
+  function renderNoticeSettings() {
+    const enabled = $("notice-enabled"), speed = $("notice-speed"), repeats = $("notice-repeats");
+    const status = $("notice-status");
+    if (!enabled || !speed || !repeats || !window.noticeSettings) return;
+    Promise.resolve(window.noticeSettings.get()).then((cfg) => {
+      if (!cfg) return;
+      enabled.checked = cfg.enabled !== false;
+      speed.value = ["slow", "normal", "fast"].includes(cfg.speed) ? cfg.speed : "normal";
+      repeats.value = String(Math.min(10, Math.max(1, Number(cfg.repeats) || 5)));
+      $("notice-repeats-value").textContent = repeats.value + " 次";
+      for (const input of document.querySelectorAll("[data-notice-source]")) {
+        input.checked = cfg.sources ? cfg.sources[input.dataset.noticeSource] !== false : true;
+        input.disabled = !enabled.checked;
+      }
+      if (status) status.textContent = "";
+    }).catch(() => {});
+  }
+
+  function collectNoticeSettings() {
+    const sources = {};
+    for (const input of document.querySelectorAll("[data-notice-source]")) {
+      sources[input.dataset.noticeSource] = input.checked;
+    }
+    return { enabled: $("notice-enabled").checked, sources,
+      speed: $("notice-speed").value, repeats: Number($("notice-repeats").value) || 5 };
+  }
+
   function renderFishSettings() {
     renderJournalSkin();
     renderClockSkin();
+    renderNoticeSettings();
     $("boss-visible").checked = Pond.bossVisible();
     $("friend-visible").checked = Pond.friendVisible();
     $("performance-mode").value = Pond.getPerformanceMode();
@@ -1014,6 +1042,43 @@
       try { localStorage.setItem(rhythmKey, enabled ? "1" : "0"); } catch (_) { /* The setting is optional. */ }
       setRhythmEnabled(enabled);
     });
+    if (window.noticeSettings) {
+      const saveNotice = () => {
+        const cfg = collectNoticeSettings();
+        Promise.resolve(window.noticeSettings.set(cfg)).then((saved) => {
+          if (!saved) return;
+          for (const input of document.querySelectorAll("[data-notice-source]")) input.disabled = !saved.enabled;
+          $("notice-status").textContent = saved.enabled ? "已保存" : "已关闭提醒";
+        }).catch(() => { $("notice-status").textContent = "保存失败"; });
+      };
+      $("notice-enabled").addEventListener("change", saveNotice);
+      for (const input of document.querySelectorAll("[data-notice-source]")) input.addEventListener("change", saveNotice);
+      $("notice-speed").addEventListener("change", saveNotice);
+      $("notice-repeats").addEventListener("input", () => {
+        $("notice-repeats-value").textContent = $("notice-repeats").value + " 次";
+      });
+      $("notice-repeats").addEventListener("change", saveNotice);
+      $("notice-preview").addEventListener("click", () => {
+        Promise.resolve(window.noticeSettings.preview()).then((ok) => {
+          $("notice-status").textContent = ok ? "已试播" : "试播失败";
+        }).catch(() => { $("notice-status").textContent = "试播失败"; });
+      });
+      window.wallpaper?.onNoticeSettings?.((cfg) => {
+        if (!cfg) return;
+        $("notice-enabled").checked = cfg.enabled !== false;
+        $("notice-speed").value = ["slow", "normal", "fast"].includes(cfg.speed) ? cfg.speed : "normal";
+        $("notice-repeats").value = String(Math.min(10, Math.max(1, Number(cfg.repeats) || 5)));
+        $("notice-repeats-value").textContent = $("notice-repeats").value + " 次";
+        for (const input of document.querySelectorAll("[data-notice-source]")) {
+          input.checked = cfg.sources ? cfg.sources[input.dataset.noticeSource] !== false : true;
+          input.disabled = !cfg.enabled;
+        }
+      });
+      window.wallpaper?.onOpenNoticeSettings?.(() => {
+        openFishSettings();
+        $("notice-enabled").closest(".notice-setting").scrollIntoView({ block: "center" });
+      });
+    }
     $("performance-mode").addEventListener("change", () => Pond.setPerformanceMode($("performance-mode").value));
     const skinApi = skin();
     if (skinApi) {

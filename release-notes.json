@@ -1,0 +1,9 @@
+{
+  "original": {
+    "version": "1.4.1",
+    "repository": "https://github.com/devin2255/tangli"
+  },
+  "custom": {
+    "repository": "https://github.com/djl1359/tangli"
+  }
+}

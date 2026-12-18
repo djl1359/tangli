@@ -10,10 +10,14 @@
 
 ## 下载
 
-- **本机定制版 v1.4.12（Windows x64）**：[安装版 Setup.exe](https://github.com/djl1359/tangli/releases/latest/download/Tangli-v1.4.12-Setup.exe) · [便携版 Windows-x64.exe](https://github.com/djl1359/tangli/releases/latest/download/Tangli-v1.4.12-Windows-x64.exe) · [所有版本](https://github.com/djl1359/tangli/releases)
+- **本机定制版 v1.4.15（Windows x64）**：[安装版 Setup.exe](https://github.com/djl1359/tangli/releases/latest/download/Tangli-v1.4.15-Setup.exe) · [便携版 Windows-x64.exe](https://github.com/djl1359/tangli/releases/latest/download/Tangli-v1.4.15-Windows-x64.exe) · [原版升级补丁](https://github.com/djl1359/tangli/releases/latest/download/Tangli-v1.4.15-OriginalPatch.zip) · [所有版本](https://github.com/djl1359/tangli/releases)
 - **原作者官方版 v1.4.0**：[安装版](https://github.com/devin2255/tangli/releases/download/v1.4.0/Tangli-v1.4.0-Setup.exe) · [便携版](https://github.com/devin2255/tangli/releases/download/v1.4.0/Tangli-v1.4.0-Windows-x64.exe) · [更新说明](https://github.com/devin2255/tangli/releases/tag/v1.4.0)
 
 定制版安装文件未做代码签名，首次运行可能触发 Windows SmartScreen 提示，请选择保留并运行。`SHA256SUMS.txt` 随每个 Release 提供，可用于校验下载文件。
+
+> **更新中心**：托盘右键「检查更新（原版 / 定制版）」打开美化窗口，同时显示当前/最新两版版本号；点击带 ↻ 的最新版本号即可自动下载并静默安装（校验 SHA-256 后结束占用进程、`/S` 静默安装、自动重开最新版，保留池塘设置）。详见[版本说明与链接.md](版本说明与链接.md)第〇节。
+
+> **消息走马灯提醒（v1.4.15 可设置）**：系统/微信/QQ 新消息，以及双击隐藏桌面图标时，在桌面第二行附近以 1/3 屏宽走马灯滚动提示。托盘「走马灯消息设置」或「池塘设置 → 消息走马灯提醒」可配置总开关、提醒的消息类型（微信 / QQ / 系统通知 / 桌面操作）、滚动速度（慢 / 正常 / 快）与滚动次数（1–10 次），即时生效并记住；仅显示来源与短提示，不展示消息正文。
 
 ![塘里实际运行画面，雨点落在夏日池塘上，鱼群穿过荷叶间的水面](docs/screenshots/summer-rain.webp)
 
@@ -229,7 +233,7 @@
 
 - **触发方式**：只有本地定制源码（`desk-input.cs`、`main.js`、`preload.js`、`web/pond.js`、`web/boss-character.js`、`web/boss-dance.js`、`web/style.css`、`web/index.html`、`web/ui.js` 及 24 张美女形象 PNG）发生变化时，下次启动才把修订号自动 +1；单纯反复启动不会跳号。
 - **同步范围**：`package.json` 与 `package-lock.json` 的版本号同步更新，托盘菜单「当前版本」随之变化。
-- **作用**：官方更新器要求严格的 `x.y.z` 格式，并在官方版本更高时提示更新。当前本地版本 `1.4.12` 高于官方 `1.4.0`，可避免自动更新覆盖本地定制；后续本地源码变动会继续自动提升为 `1.4.13` 等。若官方再发布更高版本，仍会提示更新，此时应走下方「官方升级对比与本机定制同步」流程，不要直接升级。
+- **作用**：官方更新器要求严格的 `x.y.z` 格式，并在官方版本更高时提示更新。当前本地版本 `1.4.15` 高于官方 `1.4.1`，可避免自动更新覆盖本地定制；后续本地源码变动会继续自动提升为 `1.4.16` 等。若官方再发布更高版本，仍会提示更新，此时应走下方「官方升级对比与本机定制同步」流程，不要直接升级。
 - **手动提升**：任意时刻可执行 `node tools/local-version.cjs --force` 强制 +1；`node tools/local-version.cjs` 仅按指纹判断。状态记录在 `local-version.json`，其中 `history` 保留最近 20 次提升记录。
 
 实现位置：`tools/local-version.cjs`（指纹计算、版本递增、状态持久化），`start-tangli.cmd`（启动前调用，使用 Electron 内置 Node 运行时，无需额外安装 Node）。
@@ -239,13 +243,13 @@
 「池塘设置」面板底部新增两行版本信息：
 
 - **官方原版**：来自 `.local-sync/state.json` 的基线版本（当前 `v1.4.0`）。
-- **本机定制版**：来自 `package.json` 的当前版本（当前 `v1.4.12`，由指纹机制自动提升）。
+- **本机定制版**：来自 `package.json` 的当前版本（当前 `v1.4.15`，由指纹机制自动提升）。
 
 实现位置：`main.js` 的 `app:versions` IPC 处理器读取两个版本来源，`preload.js` 通过 `appVersions.get()` 暴露给渲染进程，`web/ui.js` 在打开设置面板时填充，`web/index.html` 与 `web/style.css` 提供两行显示与样式。
 
 ## 官方升级对比与本机定制同步
 
-为避免官方发布新版本时直接覆盖本机定制，建立了一套「官方基线快照 + 三方合并」工作流。当前官方基线为 **v1.4.0**，本机版本 **1.4.12**；2026-12-08 已完成 v1.3.0 → v1.4.0 的同步升级，暂无待同步升级。
+为避免官方发布新版本时直接覆盖本机定制，建立了一套「官方基线快照 + 三方合并」工作流。当前官方基线为 **v1.4.0**，本机版本 **1.4.15**；2026-12-08 已完成 v1.3.0 → v1.4.0 的同步升级，暂无待同步升级。
 
 ### 目录结构
 
@@ -315,11 +319,11 @@
 
 ## 开始使用
 
-1. 从上方「下载」安装本机定制版 v1.4.12（Windows x64 安装版或便携版）。
+1. 从上方「下载」安装本机定制版 v1.4.15（Windows x64 安装版或便携版）。
 2. 在塘里窗口按 `F11` 铺到桌面。笔记本可试 `Fn + F11`，也可以右键水面选择「铺到桌面」。
 3. 右上角进入「池塘设置」，查看定制功能、池畔小记外观、水底时钟与双版本号；右键系统托盘可启用 Dock、检查更新与设置开机启动。
 
-直连 GitHub 较慢时，可使用镜像下载同一安装包：`https://gh-proxy.com/https://github.com/djl1359/tangli/releases/download/v1.4.12/Tangli-v1.4.12-Setup.exe` · `https://ghproxy.net/https://github.com/djl1359/tangli/releases/download/v1.4.12/Tangli-v1.4.12-Setup.exe`
+直连 GitHub 较慢时，可使用镜像下载同一安装包：`https://gh-proxy.com/https://github.com/djl1359/tangli/releases/download/v1.4.15/Tangli-v1.4.15-Setup.exe` · `https://ghproxy.net/https://github.com/djl1359/tangli/releases/download/v1.4.15/Tangli-v1.4.15-Setup.exe`
 
 ## 安装包下载趋势
 

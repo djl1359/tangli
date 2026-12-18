@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'">
+  <title>塘里 · 检查更新</title>
+  <link rel="stylesheet" href="update-center.css">
+</head>
+<body>
+  <div class="card">
+    <header class="head">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="40" height="40"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5fd0c4"/><stop offset="1" stop-color="#1e4e46"/></linearGradient></defs><path fill="url(#g)" d="M24 5C13 5 5 13 5 24s8 19 19 19 19-8 19-19S35 5 24 5z"/><path fill="#f6f1e4" d="M15 27c4-6 14-6 18 0-4 5-14 5-18 0z"/><circle cx="30" cy="21" r="2.4" fill="#f6f1e4"/></svg>
+      </div>
+      <div class="head-text">
+        <h1 id="headline">正在检查更新…</h1>
+        <p id="subhead">正在获取原版与定制版的最新版本信息</p>
+      </div>
+      <button class="close" id="btn-close" title="关闭" aria-label="关闭">×</button>
+    </header>
+
+    <section class="versions" id="versions" aria-live="polite"></section>
+
+    <div class="progress hidden" id="progress-wrap">
+      <div class="progress-bar"><span id="progress-fill"></span></div>
+      <div class="progress-meta"><span id="progress-text">准备中…</span><span id="progress-percent">0%</span></div>
+    </div>
+
+    <div class="notice hidden" id="notice"></div>
+
+    <footer class="foot">
+      <button class="btn ghost" id="btn-original-notes">原版完整说明</button>
+      <button class="btn ghost" id="btn-custom-notes">定制版完整说明</button>
+      <button class="btn close-btn" id="btn-dismiss">关闭</button>
+    </footer>
+  </div>
+  <script src="update-center.js"></script>
+</body>
+</html>

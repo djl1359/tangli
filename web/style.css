@@ -305,7 +305,7 @@ button { cursor: pointer; }
 }
 .fish-settings-body {
   display: grid;
-  align-items: start;
+  align-items: stretch;
   gap: 1em;
   min-height: 0;
   overflow-y: auto;
@@ -313,6 +313,15 @@ button { cursor: pointer; }
   scrollbar-width: thin;
 }
 .fish-settings-body > * { min-width: 0; }
+/* 两列卡片式分区：淡底与圆角区分「鱼群 / 池畔小记」与「人物 / 水底时钟」 */
+.fish-col {
+  padding: .65em .75em .8em;
+  border: 1px solid rgba(83, 130, 100, .14);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, .32);
+}
+.fish-col-a { display: flex; flex-direction: column; }
+.fish-col-a .version-info { margin-top: auto; }
 .fish-settings-body h3 { margin: 0 0 .5em; font-size: 1em; }
 .fish-settings-footer {
   flex: none;
@@ -327,8 +336,8 @@ button { cursor: pointer; }
 }
 .fish-count-actions { margin-left: auto; }
 @media (min-width: 760px) {
-  .panel-fish { width: min(55em, 100%); }
-  .fish-settings-body { grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); gap: 1.3em; }
+  .panel-fish { width: min(55em, 100%); max-height: min(92vh, 960px); }
+  .fish-settings-body { grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); gap: 1.1em; }
 }
 .panel-koi { width: min(520px, 100%); }
 .panel h2 { margin: 2px 0 6px; font-size: 22px; font-weight: 650; }
@@ -554,4 +563,13 @@ input[type="range"] { width: 100%; accent-color: var(--teal); }
 .outfit-setting input { accent-color: #557f5b; }
 .outfit-setting small { display: block; min-height: 0; color: #65796b; font-size: 12px; }
 .outfit-setting small:not(:empty) { margin-top: 6px; }
+.notice-setting { min-width: 0; margin: .2em 0 .35em; padding: .5em .65em; border: 1px solid rgba(83,130,100,.18); border-radius: 14px; color: #294635; }
+.notice-setting legend { padding: 0 5px; font-size: 13px; font-weight: 650; }
+.notice-setting > small { display: block; margin-top: 8px; color: #65796b; font-size: 12px; }
+.notice-types { margin: .35em 0; }
+.notice-type-list { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 6px; }
+.notice-type-list label { display: inline-flex; gap: 5px; align-items: center; font-size: 13px; cursor: pointer; }
+.notice-type-list input { accent-color: #557f5b; }
+.notice-setting select { max-width: 46%; }
+.notice-setting input[type="range"] { flex: 1 1 auto; min-width: 0; }
 @media (max-width: 420px) { .outfit-settings { grid-template-columns: 1fr; gap: 0; } }

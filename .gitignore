@@ -20,3 +20,6 @@ gift-worker/pages/.wrangler/
 Thumbs.db
 .DS_Store
 
+
+# Local review artifacts (screenshots/drafts, not part of the release)
+.multiscreen-review/

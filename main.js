@@ -13,6 +13,13 @@ const { createUpdaterLaunch } = require("./update-launch");
 const { matchDisplays, targetAt, normalizedPoint } = require("./desktop-layout");
 const { createDock } = require("./dock/controller");
 const { duetMoves } = require("./web/boss-dance.js");
+const { buildReleaseNotesDialog, urlForResponse } = require("./release-notes");
+const RELEASE_NOTES_CONFIG = require("./release-notes.json");
+const { buildUpdateCenterModel, parseTag, normalizeVersion } = require("./update-center");
+const { setupDownload, checksumFor, isTrustedSetupURL, downloadPaths } = require("./silent-installer");
+const { parseNoticeLine, noticeMessage, createNoticeGovernor } = require("./notice-monitor");
+const { buildMarqueeModel } = require("./notice-marquee");
+const { normalizeSettings: normalizeNoticeSettings, isSourceEnabled, marqueeConfig, publicSettings: publicNoticeSettings } = require("./notice-settings");
 
 app.setName("塘里");
 const testUserData = process.env.TANGLI_TEST_MODE === "1" && process.env.TANGLI_TEST_USER_DATA;
@@ -31,6 +38,12 @@ let toggleBusy = false;
 let detachDone = false;
 let musicWatcher = null;
 let musicRetry = null;
+let noticeWatcher = null;
+let noticeRetry = null;
+let noticeEnabled = true;
+const noticeSettingsPath = path.join(app.getPath("userData"), "notice-settings.json");
+let noticeSettings = loadNoticeSettings();
+const noticeGovernor = createNoticeGovernor();
 let musicState = { available: false, playing: false };
 const musicMonitor = createMusicMonitor();
 let rhythmEnabled = false;
@@ -43,6 +56,9 @@ let updateRelease = null;
 let updateDownload = null;
 let lastNotifiedUpdate = null;
 let installedUpdateNotes;
+let updateCenterWindow = null;
+let updateCenterBusy = false;
+let updateCenterModel = null;
 let updateStartupTimer = null;
 let updateInterval = null;
 let trayMonitor = null;
@@ -208,6 +224,70 @@ function stopMusicWatcher() {
   updateMusicMedia(null);
 }
 
+// ---------- 通知走马灯提醒 ----------
+// 双击隐藏桌面图标后的操作反馈，复用与消息提醒完全相同的走马灯规则。
+const DESKTOP_ICONS_HIDDEN_NOTICE = "双击鼠标隐藏了桌面图标，双击鼠标可以恢复！";
+let lastIconsHiddenNotice = 0;
+
+function onDesktopIconsToggled(state) {
+  if (state !== "hidden") return;
+  const now = Date.now();
+  if (now - lastIconsHiddenNotice < 4000) return; // 与消息提醒的普通限流一致，防连击重播
+  lastIconsHiddenNotice = now;
+  publishNoticeMarquee(DESKTOP_ICONS_HIDDEN_NOTICE, "desktop");
+}
+
+function publishNoticeMarquee(text, source = "desktop", force = false) {
+  const label = String(text || "").trim().slice(0, 200);
+  if (!label) return null;
+  if (!force && !isSourceEnabled(noticeSettings, source)) return null;
+  let size = { width: 1920, height: 1080 };
+  try { size = screen.getPrimaryDisplay().size || size; } catch (_) { /* Headless */ }
+  const model = buildMarqueeModel({ text: label, screenWidth: size.width, screenHeight: size.height,
+    config: marqueeConfig(noticeSettings) });
+  broadcast("wallpaper:notice-marquee", { text: label, model });
+  return model;
+}
+
+function startNoticeWatcher() {
+  if (applicationQuitting || !noticeEnabled || noticeWatcher || noticeRetry || process.platform !== "win32") return;
+  let script;
+  try { script = fs.readFileSync(path.join(__dirname, "notice-watch.ps1"), "utf8"); }
+  catch (_) { return; }
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  const proc = spawn(psExe(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+    { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+  noticeWatcher = proc;
+  let buffer = "";
+  proc.stdout.setEncoding("utf8");
+  proc.stdout.on("data", (chunk) => {
+    if (noticeWatcher !== proc) return;
+    buffer += chunk;
+    let index;
+    while ((index = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, index).trim(); buffer = buffer.slice(index + 1);
+      const notice = parseNoticeLine(line);
+      if (!notice || !noticeGovernor.accept(notice, Date.now())) continue;
+      publishNoticeMarquee(noticeMessage(notice), notice.source);
+    }
+  });
+  proc.on("error", () => {});
+  proc.on("close", () => {
+    if (noticeWatcher !== proc) return;
+    noticeWatcher = null;
+    if (!applicationQuitting && noticeEnabled) {
+      noticeRetry = setTimeout(() => { noticeRetry = null; startNoticeWatcher(); }, 20000);
+    }
+  });
+}
+
+function stopNoticeWatcher() {
+  if (noticeRetry) { clearTimeout(noticeRetry); noticeRetry = null; }
+  const proc = noticeWatcher;
+  noticeWatcher = null;
+  if (proc) { try { proc.kill(); } catch (_) { /* Already stopped. */ } }
+}
+
 function psExe() {
   return path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 }
@@ -278,6 +358,35 @@ function readPreviewState() {
     [key, values.includes(saved?.[key]) ? saved[key] : "auto"]));
 }
 
+function loadNoticeSettings() {
+  let saved;
+  try { saved = JSON.parse(fs.readFileSync(noticeSettingsPath, "utf8")); }
+  catch { /* Existing profiles may have no saved notice settings. */ }
+  return normalizeNoticeSettings(saved);
+}
+
+function saveNoticeSettings(value) {
+  noticeSettings = normalizeNoticeSettings(value);
+  noticeEnabled = noticeSettings.enabled;
+  try {
+    fs.mkdirSync(path.dirname(noticeSettingsPath), { recursive: true });
+    fs.writeFileSync(noticeSettingsPath, JSON.stringify(publicNoticeSettings(noticeSettings)));
+  } catch (err) { /* Settings still apply for this session. */ }
+  if (noticeEnabled) startNoticeWatcher(); else stopNoticeWatcher();
+  refreshTrayMenu();
+  broadcast("wallpaper:notice-settings", publicNoticeSettings(noticeSettings));
+  return publicNoticeSettings(noticeSettings);
+}
+
+function openNoticeSettings() {
+  if (!win || win.isDestroyed()) return;
+  if (wallpaperOn) toggleWallpaper();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  win.webContents.send("wallpaper:open-notice-settings");
+}
+
 let cachedAppIcon = null;
 function appIcon() {
   if (!cachedAppIcon) {
@@ -317,8 +426,14 @@ function refreshTrayMenu() {
       } }] : []),
       { type: "separator" },
     ] : []),
+    { type: "checkbox", label: "通知走马灯提醒", checked: noticeSettings.enabled, click: (item) => {
+      saveNoticeSettings({ ...publicNoticeSettings(noticeSettings), enabled: item.checked });
+    } },
+    { label: "走马灯消息设置", click: () => openNoticeSettings() },
+    { label: "测试走马灯提醒", click: () => publishNoticeMarquee("微信有新消息 · 走马灯提醒测试", "desktop", true) },
+    { label: "检查更新（原版 / 定制版）", click: () => openUpdateCenter() },
     { label: updateLabel, enabled: !["checking", "downloading", "prompting", "confirming", "installing"].includes(updatePhase), click: () => checkUpdates(true) },
-    { label: `当前版本 ${app.getVersion()} · 更新说明`, click: () => showInstalledUpdateNotes().catch(logWallpaperError) },
+    { label: `当前版本 ${require("./package.json").version} · 更新说明`, click: () => showInstalledUpdateNotes().catch(logWallpaperError) },
     { type: "separator" },
     { label: "退出", click: () => app.quit() },
   ]));
@@ -508,18 +623,210 @@ function updatePromptDetail(notes, instructions) {
 }
 
 async function showInstalledUpdateNotes(upToDate = false) {
-  const version = app.getVersion();
+  const version = require("./package.json").version;
   if (installedUpdateNotes === undefined) {
     try { installedUpdateNotes = fs.readFileSync(path.join(__dirname, "docs", "releases", `v${version}.md`), "utf8"); }
     catch { installedUpdateNotes = ""; }
   }
-  const answer = await message({ type: "info", message: upToDate ? "当前已是最新版本" : `塘里 v${version} 更新说明`,
-    detail: updatePromptDetail(installedUpdateNotes, upToDate ? `当前版本：${version}` : ""),
-    buttons: ["知道了", "查看完整说明"], defaultId: 0, cancelId: 0 });
-  if (answer.response === 1) {
-    const { repository } = require("./update-channel.json");
-    await shell.openExternal(`${repository}/releases/tag/v${version}`);
+  const notesDialog = buildReleaseNotesDialog({
+    customVersion: version,
+    originalVersion: RELEASE_NOTES_CONFIG.original.version,
+    upToDate,
+    notes: installedUpdateNotes,
+    config: RELEASE_NOTES_CONFIG,
+  });
+  const answer = await message({ type: "info", ...notesDialog });
+  const target = urlForResponse(notesDialog, answer.response);
+  if (target) await shell.openExternal(target);
+}
+
+// ---------- 更新中心窗口（原版 / 定制版双通道版本 + 静默安装） ----------
+
+// GitHub Releases API 返回体限流与超时，避免异常响应阻塞窗口。
+async function fetchReleaseInfo(repository) {
+  const base = TRUSTED_REPOSITORIES.find((repo) => repository === repo || repository === `${repo}/`);
+  if (!base) throw new Error("不受信任的更新仓库");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  if (timer.unref) timer.unref();
+  try {
+    const apiURL = base.replace("https://github.com", "https://api.github.com") + "/releases/latest";
+    const response = await net.fetch(apiURL, { headers: { "User-Agent": "Tangli-UpdateCenter", Accept: "application/vnd.github+json" },
+      cache: "no-store", signal: controller.signal });
+    if (!response.ok) throw new Error(`版本查询失败（HTTP ${response.status}）`);
+    const text = await response.text();
+    if (text.length > 2 * 1024 * 1024) throw new Error("版本信息过大");
+    const json = JSON.parse(text);
+    return { version: parseTag(json), assets: Array.isArray(json.assets) ? json.assets.map((a) => ({ name: a.name, size: a.size })) : [] };
+  } finally { clearTimeout(timer); }
+}
+
+async function buildUpdateCenterVersions() {
+  const customVersion = normalizeVersion(require("./package.json").version);
+  let originalBaseline = customVersion;
+  try {
+    const state = JSON.parse(fs.readFileSync(path.join(__dirname, ".local-sync", "state.json"), "utf8"));
+    originalBaseline = normalizeVersion(state && state.baseline && state.baseline.version) || customVersion;
+  } catch (_) { /* 无基线时退化为当前版本 */ }
+
+  const [customResult, originalResult] = await Promise.allSettled([
+    fetchReleaseInfo(RELEASE_NOTES_CONFIG.custom.repository),
+    fetchReleaseInfo(RELEASE_NOTES_CONFIG.original.repository),
+  ]);
+  const custom = customResult.status === "fulfilled" ? customResult.value : { version: "", assets: [] };
+  const original = originalResult.status === "fulfilled" ? originalResult.value : { version: "", assets: [] };
+
+  const model = buildUpdateCenterModel({
+    customVersion,
+    customLatest: custom.version,
+    originalBaseline,
+    originalLatest: original.version,
+    config: RELEASE_NOTES_CONFIG,
+    customRelease: custom,
+    originalRelease: original,
+  });
+  const warnings = [];
+  if (customResult.status === "rejected") warnings.push("定制版版本查询失败");
+  if (originalResult.status === "rejected") warnings.push("原版版本查询失败");
+  return { ...model, warnings };
+}
+
+// 下载受信任仓库的 Setup.exe，并用同仓库的 SHA256SUMS.txt 校验。
+async function downloadInstaller(target, emit) {
+  const plan = setupDownload(RELEASE_NOTES_CONFIG[target === "original" ? "original" : "custom"].repository,
+    target === "original" ? updateCenterModel.versions.originalLatest : updateCenterModel.versions.customLatest,
+    target === "original" ? "original" : "custom");
+  if (!plan || !isTrustedSetupURL(plan.url)) throw new Error("更新地址不受信任，已停止");
+
+  const suffix = crypto.randomBytes(6).toString("hex");
+  const paths = downloadPaths(os.tmpdir(), plan.version, suffix);
+  await fs.promises.mkdir(paths.dir, { recursive: true });
+  emit(0, "正在下载安装包…");
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15 * 60 * 1000);
+  if (timer.unref) timer.unref();
+  try {
+    for (const [url, dest] of [[plan.url, paths.setup], [plan.checksumURL, paths.checksum]]) {
+      const response = await net.fetch(url, { headers: { "User-Agent": "Tangli-UpdateCenter" }, signal: controller.signal });
+      if (!response.ok) throw new Error(`下载失败（HTTP ${response.status}）`);
+      if (!response.body) throw new Error("下载内容为空");
+      const file = await fs.promises.open(dest, "wx");
+      const reader = response.body.getReader();
+      let received = 0;
+      const total = Number(response.headers.get("content-length") || 0);
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          received += value.length;
+          if (received > 700 * 1024 * 1024) throw new Error("安装包过大");
+          await file.write(Buffer.from(value));
+          if (dest === paths.setup && total) emit(Math.min(99, Math.floor(received * 100 / total)), "正在下载安装包…");
+        }
+      } finally { await reader.cancel().catch(() => {}); await file.close(); }
+    }
+  } finally { clearTimeout(timer); }
+
+  const sums = await fs.promises.readFile(paths.checksum, "utf8");
+  const expected = checksumFor(sums, plan.name);
+  if (!/^[a-fA-F0-9]{64}$/.test(expected)) throw new Error("校验文件缺少安装包哈希");
+  emit(100, "正在校验安装包…");
+  const hash = crypto.createHash("sha256");
+  for await (const chunk of fs.createReadStream(paths.setup)) hash.update(chunk);
+  if (hash.digest("hex") !== expected) throw new Error("安装包校验失败，已停止安装");
+  const head = Buffer.alloc(2);
+  const fd = fs.openSync(paths.setup, "r");
+  try { fs.readSync(fd, head, 0, 2, 0); } finally { fs.closeSync(fd); }
+  if (head.toString("ascii") !== "MZ") throw new Error("安装包不是有效的 Windows 程序");
+  return { paths, plan, sha256: expected };
+}
+
+async function runSilentInstall(downloaded) {
+  const emit = (percent, text) => {
+    if (!updateCenterWindow || updateCenterWindow.isDestroyed()) return;
+    updateCenterWindow.webContents.send("update-center:progress", { percent, text });
+  };
+  const token = crypto.randomBytes(16).toString("hex");
+  const { paths, plan, sha256 } = downloaded;
+  const helper = paths.helper;
+  await fs.promises.copyFile(path.join(__dirname, "silent-install.ps1"), helper);
+  let installDir = "";
+  try {
+    const reg = spawnSync(psExe(), ["-NoProfile", "-NonInteractive", "-Command",
+      "(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TangliDesktopPond' -ErrorAction SilentlyContinue).InstallLocation"],
+    { windowsHide: true, encoding: "utf8", timeout: 8000 });
+    installDir = String(reg.stdout || "").trim();
+  } catch (_) { /* 使用助手内默认安装目录 */ }
+
+  const launch = createUpdaterLaunch(psExe(), helper, {
+    ParentId: process.pid, Source: paths.setup, Sha256: sha256, ReadyToken: token,
+    InstallDir: installDir, HandoffFile: paths.handoff, CancelFile: paths.cancel,
+    CommitFile: paths.commit, StatusFile: paths.status,
+  });
+  const log = fs.openSync(path.join(paths.dir, "silent-install.log"), "w");
+  let child;
+  try {
+    child = spawn(launch.executable, launch.args, { detached: true, windowsHide: true,
+      windowsVerbatimArguments: true, cwd: paths.dir, env: launch.env, stdio: ["ignore", log, log] });
+  } finally { fs.closeSync(log); }
+  await new Promise((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
+  try {
+    await waitForUpdaterHandoff(child, paths.handoff, token);
+    await fs.promises.writeFile(paths.commit, token, { encoding: "ascii", flag: "wx" });
+  } catch (error) {
+    await fs.promises.writeFile(paths.cancel, token, "ascii").catch(() => {});
+    try { child.kill(); } catch (_) {}
+    throw error;
   }
+  emit(100, "正在安装，塘里即将退出…");
+  child.unref();
+  setTimeout(() => app.quit(), 400);
+  return { ok: true, version: plan.version };
+}
+
+async function installFromUpdateCenter(target) {
+  if (updateCenterBusy) return { error: "正在更新中" };
+  // 原版安装会用原版 app.asar 覆盖定制版，造成本地定制功能全部丢失，永不提供该入口。
+  if (target === "original") return { error: "原版仅供查看说明，不能覆盖安装；否则本地定制功能将全部丢失。" };
+  if (target !== "custom") return { error: "无效的更新目标" };
+  if (!updateCenterModel) return { error: "请先检查更新" };
+  updateCenterBusy = true;
+  const emit = (percent, text) => {
+    if (!updateCenterWindow || updateCenterWindow.isDestroyed()) return;
+    updateCenterWindow.webContents.send("update-center:progress", { percent, text });
+  };
+  try {
+    const downloaded = await downloadInstaller(target, emit);
+    return await runSilentInstall(downloaded);
+  } catch (error) {
+    logWallpaperError(error);
+    return { error: error.message || "更新失败" };
+  } finally { updateCenterBusy = false; }
+}
+
+function openUpdateCenter() {
+  if (updateCenterWindow && !updateCenterWindow.isDestroyed()) {
+    updateCenterWindow.show();
+    updateCenterWindow.focus();
+    return;
+  }
+  updateCenterWindow = new BrowserWindow({
+    width: 500, height: 410, resizable: false, minimizable: false, maximizable: false,
+    autoHideMenuBar: true, center: true, backgroundColor: "#fbf8f0",
+    title: "塘里 · 检查更新",
+    webPreferences: { preload: path.join(__dirname, "update-center-preload.js"), sandbox: true,
+      contextIsolation: true, nodeIntegration: false },
+  });
+  updateCenterWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  updateCenterWindow.webContents.on("will-navigate", (e, url) => {
+    if (!url.startsWith("file://")) e.preventDefault();
+  });
+  updateCenterWindow.once("closed", () => { updateCenterWindow = null; updateCenterModel = null; });
+  updateCenterWindow.loadFile(path.join(__dirname, "web", "update-center.html")).catch((error) => {
+    logWallpaperError(error);
+    updateCenterWindow?.close();
+  });
 }
 
 async function checkUpdates(interactive = false) {
@@ -816,6 +1123,9 @@ function onDeskLine(line) {
   if (!parts[0]) return;
   if (parts[0] === "ready") { deskFailures = 0; return; }
   if (parts[0] === "origin") return;
+  // C# 桌面交互助手在双击空白处切换图标后发出 "icons hidden" / "icons shown"。
+  // 该行不是坐标事件，需在数值解析前处理，否则会被当作无效行丢弃。
+  if (parts[0] === "icons") { onDesktopIconsToggled(parts[1]); return; }
   if (parts[0] === "leave") {
     if (deskHover) { deskHover.movePending = null; deskSend(deskHover, "leave", 0, 0, 0); deskHover = null; }
     return;
@@ -1236,7 +1546,26 @@ async function sweepPortableLeftovers() {
 
 ipcMain.handle("wallpaper:toggle", () => toggleWallpaper());
 ipcMain.handle("wallpaper:state", () => ({ on: wallpaperOn }));
-ipcMain.handle("update:check", () => checkUpdates(true));
+ipcMain.handle("update:check", () => { openUpdateCenter(); return true; });
+ipcMain.handle("update-center:open", () => { openUpdateCenter(); return true; });
+ipcMain.handle("update-center:versions", async () => {
+  try {
+    const model = await buildUpdateCenterVersions();
+    updateCenterModel = model;
+    return model;
+  } catch (error) {
+    logWallpaperError(error);
+    return { error: error.message || "检查更新失败" };
+  }
+});
+ipcMain.handle("update-center:install", (_event, target) => installFromUpdateCenter(target));
+ipcMain.handle("update-center:notes", (_event, url) => {
+  const allowed = [RELEASE_NOTES_CONFIG.original.repository, RELEASE_NOTES_CONFIG.custom.repository];
+  if (!allowed.some((repo) => String(url || "").startsWith(`${repo}/releases/`))) return false;
+  shell.openExternal(url).catch(logWallpaperError);
+  return true;
+});
+ipcMain.handle("update-center:close", () => { updateCenterWindow?.close(); return true; });
 // Local builds show both the upstream baseline version and the auto-bumped
 // local version in the pond settings panel.
 ipcMain.handle("app:versions", () => {
@@ -1249,6 +1578,15 @@ ipcMain.handle("app:versions", () => {
   } catch (_) {}
   if (!upstream) upstream = local;
   return { local, upstream };
+});
+ipcMain.handle("notice:settings:get", () => publicNoticeSettings(noticeSettings));
+ipcMain.handle("notice:settings:set", (event, value) => {
+  if (!fromPond(event)) return publicNoticeSettings(noticeSettings);
+  return saveNoticeSettings(value);
+});
+ipcMain.handle("notice:settings:preview", (event) => {
+  if (!fromPond(event)) return false;
+  return !!publishNoticeMarquee("走马灯消息设置 · 效果预览", "desktop", true);
 });
 ipcMain.handle("music:state", () => musicState);
 ipcMain.handle("music:rhythm-enabled", (event, enabled) => {
@@ -1375,6 +1713,7 @@ app.whenReady().then(() => {
     updateInterval = setInterval(() => checkUpdates(false), 6 * 60 * 60 * 1000);
   }
   setTimeout(() => { sweepPortableLeftovers().catch(() => {}); }, 8000);
+  setTimeout(() => startNoticeWatcher(), 3000);
 });
 
 
@@ -1385,6 +1724,7 @@ app.on("before-quit", () => {
   if (updateInterval) clearInterval(updateInterval);
   if (trayMonitor) clearInterval(trayMonitor);
   stopMusicWatcher();
+  stopNoticeWatcher();
   unregisterWallpaperHotkey();
   detachSync();
 });

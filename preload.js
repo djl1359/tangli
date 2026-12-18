@@ -56,6 +56,9 @@ contextBridge.exposeInMainWorld("wallpaper", {
   dockGlass: () => ipcRenderer.invoke("wallpaper:dock-glass"),
   onDockGlass: (cb) => ipcRenderer.on("wallpaper:dock-glass", (_event, value) => cb(value)),
   onNotice: (cb) => ipcRenderer.on("wallpaper:notice", (_event, message) => cb(message)),
+  onNoticeMarquee: (cb) => ipcRenderer.on("wallpaper:notice-marquee", (_event, payload) => cb(payload)),
+  onNoticeSettings: (cb) => ipcRenderer.on("wallpaper:notice-settings", (_event, value) => cb(value)),
+  onOpenNoticeSettings: (cb) => ipcRenderer.on("wallpaper:open-notice-settings", () => cb()),
   onChange: (cb) => {
     ipcRenderer.on("wallpaper-state", (_event, on) => cb(!!on));
   },
@@ -74,8 +77,15 @@ contextBridge.exposeInMainWorld("systemMusic", {
   onBeat: (cb) => ipcRenderer.on("system-music-beat", (_event, value) => cb(value)),
 });
 
+contextBridge.exposeInMainWorld("noticeSettings", {
+  get: () => ipcRenderer.invoke("notice:settings:get"),
+  set: (value) => ipcRenderer.invoke("notice:settings:set", value),
+  preview: () => ipcRenderer.invoke("notice:settings:preview"),
+});
+
 contextBridge.exposeInMainWorld("appUpdates", {
   check: () => ipcRenderer.invoke("update:check"),
+  openCenter: () => ipcRenderer.invoke("update-center:open"),
 });
 
 contextBridge.exposeInMainWorld("appVersions", {
