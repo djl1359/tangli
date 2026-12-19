@@ -37,6 +37,8 @@ body {
   padding: 14px 18px 12px;
   background: linear-gradient(135deg, #eaf5f1, #f8f4ea);
   border-bottom: 1px solid var(--line);
+  /* 无边框窗口下由自绘标题区承担拖动 */
+  -webkit-app-region: drag;
 }
 .logo {
   width: 44px; height: 44px; flex: none; border-radius: 13px;
@@ -51,8 +53,11 @@ body {
 .close {
   flex: none; width: 28px; height: 28px; border: 0; border-radius: 8px;
   background: transparent; color: var(--muted); font-size: 21px; line-height: 1; cursor: pointer;
+  -webkit-app-region: no-drag;
 }
 .close:hover { background: rgba(30, 78, 70, 0.08); color: var(--ink); }
+/* 无边框窗口的自绘标题文字：拖动区域内不允许文本选中干扰 */
+.head-text { -webkit-app-region: drag; }
 
 .versions { padding: 8px 16px; }
 .row {
@@ -76,6 +81,8 @@ body {
 .row .value.clickable:hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(30, 78, 70, 0.3); }
 .row .value.busy { opacity: .55; cursor: default; }
 .row .value.reference { color: var(--muted); font-weight: 600; cursor: default; }
+/* 网络版本查询失败：明确显示不可用，不用本地版本号冒充最新版 */
+.row .value.unavailable { color: var(--muted); font-weight: 600; background: #f1f3ef; cursor: default; }
 .ref-tag {
   flex: none; font-size: 10.5px; color: var(--muted);
   padding: 2px 7px; border: 1px solid var(--line); border-radius: 6px; white-space: nowrap;

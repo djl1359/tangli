@@ -755,9 +755,15 @@ async function showInstalledUpdateNotes(upToDate = false) {
     try { installedUpdateNotes = fs.readFileSync(path.join(__dirname, "docs", "releases", `v${version}.md`), "utf8"); }
     catch { installedUpdateNotes = ""; }
   }
+  // 除本机版本外，弹窗里的「原版最新版本」同样取自网络；查询失败显示「—」，不用写死常量冒充。
+  let originalVersion = "";
+  try {
+    const info = await fetchReleaseInfo(RELEASE_NOTES_CONFIG.original.repository);
+    originalVersion = (info && info.version) || "";
+  } catch (_) { /* 网络不可用时保持「—」 */ }
   const notesDialog = buildReleaseNotesDialog({
     customVersion: version,
-    originalVersion: RELEASE_NOTES_CONFIG.original.version,
+    originalVersion,
     upToDate,
     notes: installedUpdateNotes,
     config: RELEASE_NOTES_CONFIG,
@@ -810,10 +816,9 @@ async function buildUpdateCenterVersions() {
     customRelease: custom,
     originalRelease: original,
   });
-  const warnings = [];
-  if (customResult.status === "rejected") warnings.push("定制版版本查询失败");
-  if (originalResult.status === "rejected") warnings.push("原版版本查询失败");
-  return { ...model, warnings };
+  // 网络查询失败已在 fetchReleaseInfo 的 Promise.allSettled 中降级为空版本，
+  // 模型据此标记「—/不可用」并生成 warnings；此处不再重复构造，避免两处口径不一致。
+  return model;
 }
 
 // 下载受信任仓库的 Setup.exe，并用同仓库的 SHA256SUMS.txt 校验。
@@ -938,7 +943,9 @@ function openUpdateCenter() {
   }
   updateCenterWindow = new BrowserWindow({
     width: 500, height: 410, resizable: false, minimizable: false, maximizable: false,
-    autoHideMenuBar: true, center: true, backgroundColor: "#fbf8f0",
+    // 隐藏系统标题栏：页面 .head 已自绘标题区（logo + 标题 + 关闭按钮），
+    // 去掉系统白条后与圆角卡片风格统一；关闭仍可用自绘的 × 与「关闭」按钮。
+    frame: false, autoHideMenuBar: true, center: true, backgroundColor: "#fbf8f0",
     title: "塘里 · 检查更新",
     webPreferences: { preload: path.join(__dirname, "update-center-preload.js"), sandbox: true,
       contextIsolation: true, nodeIntegration: false },

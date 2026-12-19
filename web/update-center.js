@@ -40,8 +40,9 @@
       label.className = "label";
       label.textContent = row.label;
       const value = document.createElement("span");
-      value.className = "value" + (row.clickable ? " clickable" : row.target ? " latest" : "");
+      value.className = "value" + (row.unavailable ? " unavailable" : row.clickable ? " clickable" : row.target ? " latest" : "");
       value.textContent = row.value;
+      if (row.unavailable) value.title = "网络版本查询失败，最新版本暂不可用";
       if (row.referenceOnly) {
         value.classList.add("reference");
         value.title = "原版仅供查看说明，覆盖安装会丢失本地定制功能";
@@ -61,7 +62,14 @@
     const noticeText = m.customUpdatable
       ? "更新将完全退出塘里、静默安装并自动重新打开；池塘设置会保留。"
       : (m.originalNotice || "");
-    showNotice(noticeText, false);
+    // 网络版本查询失败时不静默伪装：明确告知「最新版」不可用，且完整说明仍打开最新版说明页。
+    const warnings = Array.isArray(m.warnings) ? m.warnings : [];
+    if (warnings.length) {
+      subhead.textContent = "本地版本读取成功，网络版本暂不可用";
+      showNotice([warnings.join("；") + "，最新版暂不可用（显示 —）", noticeText].filter(Boolean).join("；"), false);
+    } else {
+      showNotice(noticeText, false);
+    }
   }
 
   async function refresh() {

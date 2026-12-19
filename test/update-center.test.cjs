@@ -90,6 +90,57 @@ test("buildUpdateCenterModel 两个完整说明按钮指向各自仓库", () => 
   assert.equal(model.buttons[1].url, "https://github.com/djl1359/tangli/releases/tag/v1.4.13");
 });
 
+test("latestReleaseURL 与 notesURL 保证完整说明始终指向最新版说明", () => {
+  assert.equal(uc.latestReleaseURL("https://github.com/djl1359/tangli/"),
+    "https://github.com/djl1359/tangli/releases/latest");
+  assert.equal(uc.notesURL("https://github.com/djl1359/tangli", "1.4.17", true),
+    "https://github.com/djl1359/tangli/releases/tag/v1.4.17");
+  assert.equal(uc.notesURL("https://github.com/djl1359/tangli", "—", false),
+    "https://github.com/djl1359/tangli/releases/latest");
+});
+
+test("网络版本查询失败时最新版显示 —，不拿本地版本号冒充，也不产生安装目标", () => {
+  const model = uc.buildUpdateCenterModel({
+    customVersion: "1.4.17", customLatest: "",
+    originalBaseline: "1.4.0", originalLatest: "", config: CONFIG,
+  });
+  assert.equal(model.rows[1].value, "—");
+  assert.equal(model.rows[1].unavailable, true);
+  assert.equal(model.rows[1].clickable, false);
+  assert.equal(model.rows[3].value, "—");
+  assert.equal(model.rows[3].unavailable, true);
+  assert.equal(model.rows[0].value, "1.4.17");   // 本地版本仍读本地
+  assert.equal(model.rows[2].value, "1.4.0");    // 原版基线仍读本地
+  assert.equal(model.customLatestAvailable, false);
+  assert.equal(model.originalLatestAvailable, false);
+  assert.deepEqual(model.warnings, ["定制版版本查询失败", "原版版本查询失败"]);
+  assert.equal(model.customUpdatable, false);
+  assert.equal(model.originalUpdatable, false);
+  assert.deepEqual(model.installTargets, {});
+});
+
+test("查询失败时两个完整说明按钮仍分别打开各自仓库的最新版说明", () => {
+  const model = uc.buildUpdateCenterModel({
+    customVersion: "1.4.17", customLatest: "",
+    originalBaseline: "1.4.0", originalLatest: "", config: CONFIG,
+  });
+  assert.equal(model.buttons[0].url, "https://github.com/devin2255/tangli/releases/latest");
+  assert.equal(model.buttons[1].url, "https://github.com/djl1359/tangli/releases/latest");
+});
+
+test("仅定制版查询失败时不影响原版最新版展示与提示", () => {
+  const model = uc.buildUpdateCenterModel({
+    customVersion: "1.4.16", customLatest: "",
+    originalBaseline: "1.4.0", originalLatest: "1.4.1", config: CONFIG,
+  });
+  assert.equal(model.rows[1].value, "—");
+  assert.equal(model.rows[3].value, "1.4.1");
+  assert.equal(model.originalUpdatable, true);
+  assert.deepEqual(model.warnings, ["定制版版本查询失败"]);
+  assert.equal(model.buttons[0].url, "https://github.com/devin2255/tangli/releases/tag/v1.4.1");
+  assert.equal(model.buttons[1].url, "https://github.com/djl1359/tangli/releases/latest");
+});
+
 test("buildUpdateCenterModel 缺少当前版本时抛错", () => {
   assert.throws(() => uc.buildUpdateCenterModel({ customVersion: "" }), /缺少定制版当前版本号/);
 });

@@ -27,6 +27,11 @@ function releaseTagURL(repository, version) {
   return tag ? `${base}/releases/tag/v${tag}` : `${base}/releases`;
 }
 
+// GitHub 的固定重定向路由，始终指向该仓库最新一个 Release 的说明页。
+function latestReleaseURL(repository) {
+  return `${String(repository || "").replace(/\/+$/, "")}/releases/latest`;
+}
+
 // 从 Markdown 发行说明里抽取要点，逻辑与 main.js 的 updatePromptDetail 保持一致。
 function summarizeNotes(notes, max = 420, limit = 5) {
   const lines = String(notes || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -64,9 +69,10 @@ function buildReleaseNotesDialog({
   const detail = [versionLines.join("\n"), summary].filter(Boolean).join("\n\n");
 
   const buttons = ["知道了", "原版完整说明", "定制版完整说明"];
+  // 两个「完整说明」分别打开各自仓库最新版的说明页，而不是写死版本或本机版本的 tag。
   const urls = Object.freeze({
-    "原版完整说明": releaseTagURL(originalRepo, original),
-    "定制版完整说明": releaseTagURL(customRepo, custom),
+    "原版完整说明": latestReleaseURL(originalRepo),
+    "定制版完整说明": latestReleaseURL(customRepo),
   });
 
   return Object.freeze({
@@ -90,6 +96,7 @@ module.exports = {
   DEFAULT_RELEASE_NOTES,
   normalizeVersion,
   releaseTagURL,
+  latestReleaseURL,
   summarizeNotes,
   buildReleaseNotesDialog,
   urlForResponse,

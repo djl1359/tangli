@@ -41,11 +41,28 @@ app.whenReady().then(() => {
       const labels = await updateCenterWindow.webContents.executeJavaScript(
         'Array.from(document.querySelectorAll("#versions .row .label")).map(n=>n.textContent)');
       const headline = await updateCenterWindow.webContents.executeJavaScript('document.getElementById("headline").textContent');
-      const versionResult = await ipcMain.emit;
       const originalTag = await updateCenterWindow.webContents.executeJavaScript(
         'document.querySelectorAll("#versions .row .ref-tag").length');
 
+      // 无边框窗口：内容区与窗口高度几乎一致；自绘标题区可拖动、关闭按钮不可拖动。
+      const winBounds = updateCenterWindow.getBounds();
+      const contentBounds = updateCenterWindow.getContentBounds();
+      const frameDelta = winBounds.height - contentBounds.height;
+      const winTitle = updateCenterWindow.getTitle();
+      const dragRegion = await updateCenterWindow.webContents.executeJavaScript(
+        'getComputedStyle(document.querySelector(".head")).getPropertyValue("-webkit-app-region").trim()');
+      const closeRegion = await updateCenterWindow.webContents.executeJavaScript(
+        'getComputedStyle(document.querySelector("#btn-close")).getPropertyValue("-webkit-app-region").trim()');
+
+      // 网络不可用场景：最新版不得拿本地版本号冒充，完整说明仍分别打开最新版说明。
+      fetchReleaseInfo = async () => { throw new Error('offline'); };
+      const offline = await buildUpdateCenterVersions();
+      const offlineNotes = offline.buttons.map(b => b.url);
+      const offlineValues = offline.rows.map(r => r.value);
+
       const expected = {
+        frameDelta, winTitle, dragRegion, closeRegion, offlineValues, offlineNotes,
+        offlineWarnings: offline.warnings,
         upToDate: model.upToDate,
         rows: model.rows.map(r => [r.label, r.value, r.clickable]),
         title: model.title,
@@ -65,7 +82,15 @@ app.whenReady().then(() => {
         model.originalInstallDisabled === true &&
         Object.prototype.hasOwnProperty.call(model.installTargets, 'original') === false &&
         originalTag === 1 &&
-        model.buttons.length === 2;
+        model.buttons.length === 2 &&
+        frameDelta <= 2 &&
+        winTitle === '塘里 · 检查更新' &&
+        dragRegion === 'drag' && closeRegion === 'no-drag' &&
+        offlineValues[1] === '—' && offlineValues[3] === '—' &&
+        offlineValues[0] === model.versions.custom &&
+        offline.warnings.length === 2 &&
+        offlineNotes[0] === 'https://github.com/devin2255/tangli/releases/latest' &&
+        offlineNotes[1] === 'https://github.com/djl1359/tangli/releases/latest';
       if (!pass) throw new Error('update-center mismatch: ' + JSON.stringify(expected));
       fs.writeFileSync(${JSON.stringify(result)}, JSON.stringify({ ok: true, expected }, null, 2));
       app.quit();

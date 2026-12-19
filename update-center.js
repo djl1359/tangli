@@ -44,6 +44,17 @@ function releaseTagURL(repository, version) {
   return tag ? `${base}/releases/tag/v${tag}` : `${base}/releases`;
 }
 
+// GitHub 的固定重定向路由，始终指向该仓库最新一个 Release 的说明页。
+// 用于网络版本查询失败时兜底：即便读不到最新版本号，「完整说明」仍打开最新版说明。
+function latestReleaseURL(repository) {
+  const base = String(repository || "").replace(/\/+$/, "");
+  return `${base}/releases/latest`;
+}
+
+function notesURL(repository, version, available) {
+  return available && normalizeVersion(version) ? releaseTagURL(repository, version) : latestReleaseURL(repository);
+}
+
 // GitHub Release 中安装包资产名遵循 Tangli-v<version>-Setup.exe。
 function setupAssetName(version, flavor = "custom") {
   const tag = normalizeVersion(version);
@@ -100,27 +111,37 @@ function buildUpdateCenterModel({
   const originalRepo = (config.original && config.original.repository) || DEFAULT_CONFIG.original.repository;
   const fallbackOriginal = normalizeVersion(config.original && config.original.version) || DEFAULT_CONFIG.original.version;
 
-  const customLatestV = normalizeVersion(customLatest) || custom;
+  // 两条「最新版」信息只来自网络（由主进程 fetchReleaseInfo 注入）。
+  // 网络查询失败时传空值：显示「—」并标记不可用，绝不用本地版本号或配置常量伪装成最新版。
+  const customLatestAvailable = normalizeVersion(customLatest) !== "";
+  const originalLatestAvailable = normalizeVersion(originalLatest) !== "";
+  const customLatestV = customLatestAvailable ? normalizeVersion(customLatest) : "—";
+  const originalLatestV = originalLatestAvailable ? normalizeVersion(originalLatest) : "—";
   const originalCurrentV = normalizeVersion(originalBaseline) || fallbackOriginal;
-  const originalLatestV = normalizeVersion(originalLatest) || fallbackOriginal;
 
-  const customUpdatable = isNewer(customLatestV, custom) === true;
-  const originalUpdatable = isNewer(originalLatestV, originalCurrentV) === true;
+  const customUpdatable = customLatestAvailable && isNewer(customLatestV, custom) === true;
+  const originalUpdatable = originalLatestAvailable && isNewer(originalLatestV, originalCurrentV) === true;
+
+  const warnings = [];
+  if (!customLatestAvailable) warnings.push("定制版版本查询失败");
+  if (!originalLatestAvailable) warnings.push("原版版本查询失败");
 
   // 原版最新版本仅作信息展示，永不提供一键安装：安装原版 Setup.exe 会用原版
   // app.asar 覆盖定制版，造成本地定制功能全部丢失。只有定制版最新版可点击更新。
   const rows = [
     { key: ROWS.current, label: "当前版本（定制版）：", value: custom, clickable: false },
     { key: ROWS.customLatest, label: "当前最新版本（定制版）：", value: customLatestV,
-      clickable: customUpdatable, target: customUpdatable ? "custom" : null },
+      clickable: customUpdatable, target: customUpdatable ? "custom" : null,
+      unavailable: !customLatestAvailable },
     { key: ROWS.originalCurrent, label: "当前原版版本：", value: originalCurrentV, clickable: false },
     { key: ROWS.originalLatest, label: "原版最新版本：", value: originalLatestV,
-      clickable: false, target: null, referenceOnly: true },
+      clickable: false, target: null, referenceOnly: true, unavailable: !originalLatestAvailable },
   ];
 
+  // 两个「完整说明」始终指向各自仓库的最新版说明：查询成功用精确 tag，失败用 /releases/latest。
   const buttons = [
-    { label: "原版完整说明", url: releaseTagURL(originalRepo, originalLatestV), target: "notes-original" },
-    { label: "定制版完整说明", url: releaseTagURL(customRepo, customLatestV), target: "notes-custom" },
+    { label: "原版完整说明", url: notesURL(originalRepo, originalLatestV, originalLatestAvailable), target: "notes-original" },
+    { label: "定制版完整说明", url: notesURL(customRepo, customLatestV, customLatestAvailable), target: "notes-custom" },
   ];
 
   // 仅生成定制版安装目标；原版永不进入安装目标，从源头阻断覆盖定制版。
@@ -150,6 +171,9 @@ function buildUpdateCenterModel({
     }),
     rows: Object.freeze(rows.map((row) => Object.freeze(row))),
     buttons: Object.freeze(buttons.map((button) => Object.freeze(button))),
+    customLatestAvailable,
+    originalLatestAvailable,
+    warnings: Object.freeze(warnings),
     installTargets: Object.freeze(installTargets),
     title: customUpdatable ? "发现新版本" : "当前已是最新版本",
   });
@@ -162,6 +186,8 @@ module.exports = {
   parseTag,
   isNewer,
   releaseTagURL,
+  latestReleaseURL,
+  notesURL,
   setupAssetName,
   setupAssetURL,
   findSetupAsset,

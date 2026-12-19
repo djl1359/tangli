@@ -8,6 +8,7 @@ const {
   DEFAULT_RELEASE_NOTES,
   normalizeVersion,
   releaseTagURL,
+  latestReleaseURL,
   summarizeNotes,
   buildReleaseNotesDialog,
   urlForResponse,
@@ -53,14 +54,21 @@ test("弹窗同时显示定制版与原版版本，按钮拆成两行完整说�
   assert.equal(dialog.cancelId, 0);
 });
 
-test("两个完整说明按钮分别跳转原版与定制版 Release，不再指向 404", () => {
+test("latestReleaseURL 始终指向仓库最新版说明，容忍结尾斜杠", () => {
+  assert.equal(latestReleaseURL("https://github.com/djl1359/tangli"),
+    "https://github.com/djl1359/tangli/releases/latest");
+  assert.equal(latestReleaseURL("https://github.com/devin2255/tangli/"),
+    "https://github.com/devin2255/tangli/releases/latest");
+});
+
+test("两个完整说明按钮分别打开原版与定制版的最新版说明", () => {
   const dialog = buildReleaseNotesDialog({
     customVersion: "1.4.12",
     originalVersion: "1.4.1",
     config: CONFIG,
   });
-  assert.equal(urlForResponse(dialog, 1), "https://github.com/devin2255/tangli/releases/tag/v1.4.1");
-  assert.equal(urlForResponse(dialog, 2), "https://github.com/djl1359/tangli/releases/tag/v1.4.12");
+  assert.equal(urlForResponse(dialog, 1), "https://github.com/devin2255/tangli/releases/latest");
+  assert.equal(urlForResponse(dialog, 2), "https://github.com/djl1359/tangli/releases/latest");
   assert.equal(urlForResponse(dialog, 0), null);
   assert.equal(urlForResponse(dialog, 99), null);
   assert.equal(urlForResponse(null, 1), null);
@@ -69,9 +77,9 @@ test("两个完整说明按钮分别跳转原版与定制版 Release，不再指
 test("缺省配置回退到内置常量，避免配置文件缺失导致崩溃", () => {
   const dialog = buildReleaseNotesDialog({ customVersion: "1.4.12", originalVersion: "1.4.1" });
   assert.equal(urlForResponse(dialog, 1),
-    `${DEFAULT_RELEASE_NOTES.original.repository}/releases/tag/v1.4.1`);
+    `${DEFAULT_RELEASE_NOTES.original.repository}/releases/latest`);
   assert.equal(urlForResponse(dialog, 2),
-    `${DEFAULT_RELEASE_NOTES.custom.repository}/releases/tag/v1.4.12`);
+    `${DEFAULT_RELEASE_NOTES.custom.repository}/releases/latest`);
 });
 
 test("缺少定制版版本号时抛出明确错误", () => {
