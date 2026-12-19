@@ -31,6 +31,7 @@ const path = require("node:path");
 const os = require("node:os");
 const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
+const { merge3 } = require("./merge3.cjs");
 
 const root = path.resolve(__dirname, "..");
 const syncDir = path.join(root, ".local-sync");
@@ -276,16 +277,26 @@ function threeWayMerge(baseText, localText, upstreamText, label) {
   const a = path.join(tmp, "local");
   const o = path.join(tmp, "base");
   const b = path.join(tmp, "upstream");
-  fs.writeFileSync(a, localText, "utf8");
-  fs.writeFileSync(o, baseText, "utf8");
-  fs.writeFileSync(b, upstreamText, "utf8");
-  const r = run("git", ["merge-file", "-p", "--diff3",
-    "-L", label + "（本机）", "-L", label + "（官方基线）", "-L", label + "（官方新版）",
-    a, o, b], { cwd: root, allowMissing: true });
-  if (r.status < 0 || (!r.stdout && r.stderr)) throw new Error("git merge-file 不可用：" + r.stderr.slice(0, 200));
-  // 不依赖退出码（本机恒为误报码），直接检测冲突标记。
-  const count = (r.stdout.match(/^<{7}/gm) || []).length;
-  return { text: r.stdout, conflicts: count > 0, count };
+  const labels = { local: label + "（本机）", base: label + "（官方基线）", upstream: label + "（官方新版）" };
+  try {
+    fs.writeFileSync(a, localText, "utf8");
+    fs.writeFileSync(o, baseText, "utf8");
+    fs.writeFileSync(b, upstreamText, "utf8");
+    // 优先用 git merge-file；但源码版从桌面/IDE 启动时 PATH 里不一定有 git，
+    // 失败时回退到内置的纯 JS 三方合并，保证「升级原版基础」不依赖外部命令。
+    const r = run("git", ["merge-file", "-p", "--diff3",
+      "-L", labels.local, "-L", labels.base, "-L", labels.upstream,
+      a, o, b], { cwd: root, allowMissing: true });
+    if (!r.error && r.status >= 0 && (r.stdout || !r.stderr)) {
+      // 不依赖退出码（本机恒为误报码），直接检测冲突标记。
+      const count = (r.stdout.match(/^<{7}/gm) || []).length;
+      return { text: r.stdout, conflicts: count > 0, count };
+    }
+    const merged = merge3(baseText, localText, upstreamText, labels);
+    return { text: merged.text, conflicts: merged.conflicts > 0, count: merged.conflicts };
+  } finally {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}
+  }
 }
 
 // ---------- 报告 ----------
@@ -355,22 +366,64 @@ async function fetchLatest() {
   };
 }
 
+// 校验 zip 是否完整（中央目录可读且所有条目 CRC 通过）。
+// 之前只看「文件大于 1MB」就当作下载成功，网络中途断开留下的半截包会被
+// 误判成功，随后解压报 BadZipFile，导致升级预览失败。
+function archiveIsComplete(file) {
+  if (!file || !fs.existsSync(file)) return false;
+  try {
+    if (fs.statSync(file).size < 1024 * 1024) return false;
+    const py = findPython();
+    const r = run(py, ["-c",
+      "import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); print('OK' if z.testzip() is None else 'BAD')", file],
+      { allowMissing: true });
+    return /OK/.test(r.stdout);
+  } catch (_) {
+    return false;
+  }
+}
+
 async function downloadArchive(version, dest, tag) {
+  // 复用已完整下载的源码包：更新中心先 dry-run 再 --apply，避免重复下载。
+  if (archiveIsComplete(dest)) {
+    console.log("已存在完整的官方源码包，直接复用。");
+    return;
+  }
   const t = tag || ("v" + version);
   const url = "https://codeload.github.com/" + REPO + "/zip/refs/tags/" + encodeURIComponent(t);
-  const curl = findCurl();
-  let r;
-  if (curl) {
-    r = run(curl, ["--ssl-no-revoke", "--fail", "--location", "--retry", "3",
-      "--output", dest, url], { timeout: 600000, allowMissing: true });
-    // 本机退出码误报，以文件是否真实落地为准。
-    if (fs.existsSync(dest) && fs.statSync(dest).size > 1024 * 1024) return;
+  const part = dest + ".part";
+  const cleanup = () => { try { fs.rmSync(part, { force: true }); } catch (_) {} };
+  let lastError = "";
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    cleanup();
+    const curl = findCurl();
+    if (curl) {
+      run(curl, ["--ssl-no-revoke", "--fail", "--location", "--retry", "5", "--retry-all-errors",
+        "--connect-timeout", "30", "--max-time", "1200", "--output", part, url],
+        { timeout: 1260000, allowMissing: true });
+      if (archiveIsComplete(part)) {
+        fs.renameSync(part, dest);
+        return;
+      }
+      lastError = "curl 下载不完整";
+    }
+    // fallback: Node fetch（同样先写 .part，校验完整后再原子改名）。
+    try {
+      const res = awaitFetch(url);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const buf = Buffer.from(await res.arrayBuffer());
+      fs.writeFileSync(part, buf);
+      if (archiveIsComplete(part)) {
+        fs.renameSync(part, dest);
+        return;
+      }
+      lastError = "fetch 下载不完整";
+    } catch (e) {
+      lastError = (e && e.message) || String(e);
+    }
   }
-  // fallback: Node fetch
-  const res = awaitFetch(url);
-  if (!res.ok) throw new Error("下载官方源码包失败：HTTP " + res.status);
-  const buf = Buffer.from(await res.arrayBuffer());
-  fs.writeFileSync(dest, buf);
+  cleanup();
+  throw new Error("下载官方源码包失败或文件不完整（" + lastError + "），请检查网络后重试");
 }
 
 // Node 18+ 内置 fetch；用 promise 包装避免顶层 await 兼容问题

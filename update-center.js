@@ -125,12 +125,17 @@ function buildUpdateCenterModel({
   const customUpdatable = customLatestAvailable && isNewer(customLatestV, custom) === true;
   const originalUpdatable = originalLatestAvailable && isNewer(originalLatestV, originalCurrentV) === true;
 
-  // 原版基础升级：把官方新版源码三方合并进本地工作区，保留全部定制功能。
-  // 与「安装原版 Setup.exe 覆盖」是两条完全不同的路径，绝不复用安装目标。
+  // 原版基础升级：源码工作区走「官方新版源码三方合并」；安装版走「下载并安装
+  // 已合并新原版基础的定制版升级包」。两条路径都保留定制功能，且都绝不复用
+  // 「安装原版 Setup.exe 覆盖」。
+  // 最新定制版 Release 的说明里用 <!-- tangli-baseline: x.y.z --> 声明其包含的原版基础。
   const upgrade = assessUpgrade({
     baseline: originalCurrentV,
     latest: originalLatestAvailable ? originalLatestV : "",
     environment: baselineEnvironment,
+    customVersion: custom,
+    customLatest: customLatestAvailable ? customLatestV : "",
+    customBaseline: (customRelease && customRelease.baseline) || "",
   });
   const baselineUpgradable = upgrade.eligible;
   const baselineUpgrade = Object.freeze({
@@ -142,6 +147,8 @@ function buildUpdateCenterModel({
     label: upgrade.label,
     workspace: upgrade.workspace,
     baselineSource: upgrade.baselineSource,
+    mode: upgrade.mode,
+    packageVersion: upgrade.packageVersion,
   });
 
   const warnings = [];
@@ -167,12 +174,13 @@ function buildUpdateCenterModel({
     { label: "定制版完整说明", url: notesURL(customRepo, customLatestV, customLatestAvailable), target: "notes-custom" },
   ];
 
-  // 可执行的动作：原版基础升级是三方合并，不是安装原版 Setup.exe。
+  // 可执行的动作：原版基础升级（源码工作区三方合并 / 安装版定制升级包），不是安装原版 Setup.exe。
   const actions = [Object.freeze({
     label: upgrade.label,
     target: "baseline",
     enabled: baselineUpgradable,
     reason: upgrade.reason,
+    mode: upgrade.mode,
   })];
 
   // 仅生成定制版安装目标；原版永不进入安装目标，从源头阻断覆盖定制版。

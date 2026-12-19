@@ -791,8 +791,20 @@ async function fetchReleaseInfo(repository) {
     const text = await response.text();
     if (text.length > 2 * 1024 * 1024) throw new Error("版本信息过大");
     const json = JSON.parse(text);
-    return { version: parseTag(json), assets: Array.isArray(json.assets) ? json.assets.map((a) => ({ name: a.name, size: a.size })) : [] };
+    return {
+      version: parseTag(json),
+      assets: Array.isArray(json.assets) ? json.assets.map((a) => ({ name: a.name, size: a.size })) : [],
+      baseline: parseReleaseBaseline(json.body),
+    };
   } finally { clearTimeout(timer); }
+}
+
+// 从 Release 说明里解析发布者声明的「原版基础版本」：
+//   <!-- tangli-baseline: 1.4.1 -->
+// 安装版据此判断最新定制版是否已合并官方最新原版，避免下载了尚未包含新原版的旧包。
+function parseReleaseBaseline(body) {
+  const m = /<!--\s*tangli-baseline:\s*v?([0-9]+\.[0-9]+\.[0-9]+)\s*-->/.exec(String(body || ""));
+  return m ? m[1] : "";
 }
 
 // ---------- 原版基础升级（官方基线三方合并） ----------
@@ -854,7 +866,32 @@ async function upgradeBaselineFromUpdateCenter() {
   // 目标版本只取自模型（网络查询 + 严格版本校验），不接受渲染层传入任意值。
   const version = upgrade.version;
   const env = detectBaselineEnvironment();
-  if (!env.hasLocalSync || !env.hasState) return { error: "缺少本地源码工作区与基线快照，请在源码版执行" };
+  const workspace = env.hasLocalSync && env.hasState;
+
+  // 安装版路径：没有源码工作区与基线快照，改为下载并静默安装「已合并新原版基础
+  // 的定制版升级包」（仅替换程序文件、升级前自动备份、保留全部定制功能与数据）。
+  // 是否已合并由最新定制版 Release 说明里的 <!-- tangli-baseline: x.y.z --> 判定。
+  if (upgrade.mode === "package" && upgrade.packageVersion) {
+    updateCenterBusy = true;
+    const emit = (percent, text) => {
+      if (!updateCenterWindow || updateCenterWindow.isDestroyed()) return;
+      updateCenterWindow.webContents.send("update-center:progress", { percent, text });
+    };
+    try {
+      emit(3, "正在下载已合并原版的定制版升级包…");
+      const downloaded = await downloadInstaller("custom", emit);
+      emit(100, "正在安装升级包，塘里即将退出…");
+      const installed = await runSilentInstall(downloaded);
+      if (!installed || !installed.ok) throw new Error("升级包安装未能启动");
+      return buildUpgradeResult({ version, baseline: upgrade.baseline, mode: "package",
+        packageVersion: upgrade.packageVersion });
+    } catch (error) {
+      logWallpaperError(error);
+      return { error: error.message || "原版基础升级包下载或安装失败" };
+    } finally { updateCenterBusy = false; }
+  }
+
+  if (!workspace) return { error: upgrade.reason || "缺少本地源码工作区与基线快照" };
   updateCenterBusy = true;
   const emit = (percent, text) => {
     if (!updateCenterWindow || updateCenterWindow.isDestroyed()) return;
@@ -902,8 +939,8 @@ async function buildUpdateCenterVersions() {
     fetchReleaseInfo(RELEASE_NOTES_CONFIG.custom.repository),
     fetchReleaseInfo(RELEASE_NOTES_CONFIG.original.repository),
   ]);
-  const custom = customResult.status === "fulfilled" ? customResult.value : { version: "", assets: [] };
-  const original = originalResult.status === "fulfilled" ? originalResult.value : { version: "", assets: [] };
+  const custom = customResult.status === "fulfilled" ? customResult.value : { version: "", assets: [], baseline: "" };
+  const original = originalResult.status === "fulfilled" ? originalResult.value : { version: "", assets: [], baseline: "" };
 
   const model = buildUpdateCenterModel({
     customVersion,

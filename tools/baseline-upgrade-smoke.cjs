@@ -25,9 +25,10 @@ app.whenReady().then(() => {
       registerWallpaperHotkey = () => {}; unregisterWallpaperHotkey = () => {};
       balloon = () => {}; writePref = () => {};
 
-      // 固定网络版本：定制版 1.4.19 已是最新，原版 1.4.1 高于本地基线 1.4.0。
+      // 固定网络版本：定制版 1.4.20 已是最新，原版 1.4.2 高于本地基线 1.4.1。
+      // 安装版路径依赖最新定制版 Release 声明的原版基础（<!-- tangli-baseline: x.y.z -->）。
       fetchReleaseInfo = async (repo) => repo.indexOf('djl1359') >= 0
-        ? { version: '1.4.19', assets: [] } : { version: '1.4.1', assets: [] };
+        ? { version: '1.4.20', assets: [], baseline: '1.4.2' } : { version: '1.4.2', assets: [], baseline: '' };
 
       const PREFIX = 'TANGLI_SYNC_RESULT:';
       const calls = [];
@@ -39,11 +40,11 @@ app.whenReady().then(() => {
           stdout: PREFIX + JSON.stringify({ command: 'restore', ok: true, restored: 1 }) });
         const apply = args.indexOf('--apply') >= 0;
         const payload = apply
-          ? { command: 'sync', version: '1.4.1', tag: 'v1.4.1', applied: true, conflicts: 0,
+          ? { command: 'sync', version: '1.4.2', tag: 'v1.4.2', applied: true, conflicts: 0,
               report: '.local-sync/previews/x/upgrade-report.md',
-              backup: '.local-sync/backups/pre-sync-smoke', baseline: '1.4.1',
-              baselineManifest: 'ok', versionScript: 'ok', localVersion: '1.4.20' }
-          : { command: 'sync', version: '1.4.1', tag: 'v1.4.1', applied: false,
+              backup: '.local-sync/backups/pre-sync-smoke', baseline: '1.4.2',
+              baselineManifest: 'ok', versionScript: 'ok', localVersion: '1.4.21' }
+          : { command: 'sync', version: '1.4.2', tag: 'v1.4.2', applied: false,
               conflicts: mode === 'conflict' ? 2 : 0,
               resolvedConflicts: 3, report: '.local-sync/previews/x/upgrade-report.md',
               officialChanges: 13 };
@@ -57,12 +58,12 @@ app.whenReady().then(() => {
       updateCenterModel = await buildUpdateCenterVersions();
       const model = updateCenterModel;
       assert.equal(model.baselineUpgradable, true, '源码工作区应允许升级原版基础');
-      assert.equal(model.baselineUpgrade.version, '1.4.1');
-      assert.equal(model.baselineUpgrade.baseline, '1.4.0');
+      assert.equal(model.baselineUpgrade.version, '1.4.2');
+      assert.equal(model.baselineUpgrade.baseline, '1.4.1');
       assert.equal(model.baselineUpgrade.target, 'baseline');
       assert.equal(model.originalInstallDisabled, true, '原版覆盖安装仍须禁用');
       assert.equal(Object.prototype.hasOwnProperty.call(model.installTargets, 'original'), false);
-      assert.equal(model.actions[0].label, '升级原版基础到 v1.4.1');
+      assert.equal(model.actions[0].label, '升级原版基础到 v1.4.2');
       assert.match(model.originalNotice, /保留全部定制功能/);
       assert.match(model.originalNotice, /本地定制功能将全部丢失/);
 
@@ -83,18 +84,18 @@ app.whenReady().then(() => {
       const scrollY = await updateCenterWindow.webContents.executeJavaScript(
         'document.documentElement.scrollHeight > document.documentElement.clientHeight');
       assert.equal(visible, true, '升级动作区应显示');
-      assert.equal(label, '升级原版基础到 v1.4.1');
+      assert.equal(label, '升级原版基础到 v1.4.2');
       assert.match(notice, /三方合并/);
       assert.equal(scrollY, false, '窗口不应出现纵向滚动条');
 
       // 分支 1：正常升级 → dry-run + apply，定制功能指纹通过。
       const ok = await upgradeBaselineFromUpdateCenter();
       assert.equal(ok.ok, true);
-      assert.equal(ok.version, '1.4.1');
+      assert.equal(ok.version, '1.4.2');
       assert.match(ok.message, /定制功能完整保留/);
       assert.equal(calls.length, 2);
-      assert.deepEqual(calls[0], ['sync', '--version', '1.4.1', '--json']);
-      assert.deepEqual(calls[1], ['sync', '--version', '1.4.1', '--json', '--apply']);
+      assert.deepEqual(calls[0], ['sync', '--version', '1.4.2', '--json']);
+      assert.deepEqual(calls[1], ['sync', '--version', '1.4.2', '--json', '--apply']);
 
       // 分支 2：dry-run 有核心代码冲突 → 不执行 apply，本地文件不动。
       calls.length = 0; mode = 'conflict';
@@ -110,16 +111,47 @@ app.whenReady().then(() => {
       assert.match(missing.message, /已自动从升级前备份回退/);
       assert.ok(calls.some(c => c[0] === 'restore' && c.includes('--backup')), '应调用 restore 回退');
 
-      // 分支 4：安装版（无源码工作区）→ 模型不可升级且给出源码版提示。
+      // 分支 4：安装版（无源码工作区）且最新定制版已合并新原版 → 走「定制版升级包」路径。
+      const packageCalls = [];
+      downloadInstaller = async (target, emit) => {
+        packageCalls.push(['download', target]);
+        return { paths: { setup: 'stub-setup.exe' }, plan: { version: '1.4.21' }, sha256: '0'.repeat(64) };
+      };
+      runSilentInstall = async (downloaded) => {
+        packageCalls.push(['install', downloaded.plan.version]);
+        return { ok: true, version: downloaded.plan.version };
+      };
       detectBaselineEnvironment = () => ({ hasLocalSync: false, hasState: false, baselineSource: 'manifest' });
+      fetchReleaseInfo = async (repo) => repo.indexOf('djl1359') >= 0
+        ? { version: '1.4.21', assets: [], baseline: '1.4.2' } : { version: '1.4.2', assets: [], baseline: '' };
       const installed = await buildUpdateCenterVersions();
-      assert.equal(installed.baselineUpgradable, false);
-      assert.match(installed.originalNotice, /请在源码版工作区执行/);
+      assert.equal(installed.baselineUpgradable, true, '安装版在最新定制版已合并新原版时应可升级');
+      assert.equal(installed.baselineUpgrade.mode, 'package');
+      assert.equal(installed.baselineUpgrade.packageVersion, '1.4.21');
+      assert.equal(installed.baselineUpgrade.version, '1.4.2');
+      assert.match(installed.originalNotice, /定制版升级包/);
+      assert.equal(installed.originalInstallDisabled, true, '原版覆盖安装仍须禁用');
+      assert.equal(Object.prototype.hasOwnProperty.call(installed.installTargets, 'original'), false);
       updateCenterModel = installed;
       calls.length = 0;
-      const denied = await upgradeBaselineFromUpdateCenter();
-      assert.match(denied.error, /当前不能升级原版基础|缺少本地源码工作区/);
-      assert.equal(calls.length, 0);
+      const packaged = await upgradeBaselineFromUpdateCenter();
+      assert.equal(packaged.ok, true);
+      assert.equal(packaged.mode, 'package');
+      assert.equal(packaged.version, '1.4.2');
+      assert.match(packaged.message, /保留全部定制功能与个人数据/);
+      assert.deepEqual(packageCalls, [['download', 'custom'], ['install', '1.4.21']]);
+      assert.equal(calls.length, 0, '安装版不应调用源码合并');
+
+      // 分支 5：安装版但最新定制版尚未合并新原版 → 不可升级且明确提示，不触发下载。
+      packageCalls.length = 0;
+      fetchReleaseInfo = async (repo) => repo.indexOf('djl1359') >= 0
+        ? { version: '1.4.20', assets: [], baseline: '1.4.1' } : { version: '1.4.2', assets: [], baseline: '' };
+      updateCenterModel = await buildUpdateCenterVersions();
+      assert.equal(updateCenterModel.baselineUpgradable, false);
+      assert.match(updateCenterModel.originalNotice, /最新定制版尚未合并原版 v1\.4\.2/);
+      const notYet = await upgradeBaselineFromUpdateCenter();
+      assert.match(notYet.error, /最新定制版尚未合并原版 v1\.4\.2/);
+      assert.equal(packageCalls.length, 0);
 
       fs.writeFileSync(${JSON.stringify(result)}, JSON.stringify({
         ok: true, model: {
@@ -129,7 +161,8 @@ app.whenReady().then(() => {
           actionLabel: model.actions[0].label,
           originalInstallDisabled: model.originalInstallDisabled,
         }, visible, label, scrollY,
-        branches: { ok: ok.ok, conflict: conflict.ok, missing: missing.ok, denied: !!denied.error },
+        branches: { ok: ok.ok, conflict: conflict.ok, missing: missing.ok,
+          packaged: packaged.ok, packageMode: packaged.mode, notYet: !!notYet.error },
       }, null, 2));
       app.quit();
     } catch (error) {

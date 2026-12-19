@@ -28,9 +28,13 @@
 
   function render(m) {
     model = m;
+    const upgradeMode = m.baselineUpgrade && m.baselineUpgrade.mode;
+    const isPackage = upgradeMode === "package";
     headline.textContent = m.title;
     if (m.customUpdatable) {
       subhead.textContent = "点击带 ↻ 的版本号可自动下载并静默安装";
+    } else if (m.baselineUpgradable && isPackage) {
+      subhead.textContent = "定制版已是最新；原版基础可一键升级（保留定制功能）";
     } else if (m.baselineUpgradable) {
       subhead.textContent = "定制版已是最新；原版基础可三方合并升级";
     } else if (m.originalUpdatable) {
@@ -52,7 +56,9 @@
       if (row.referenceOnly) {
         value.classList.add("reference");
         value.title = row.upgradeAvailable
-          ? "可用下方按钮升级本地原版基础（三方合并，保留定制功能）"
+          ? (m.baselineUpgrade && m.baselineUpgrade.mode === "package"
+            ? "可用下方按钮升级原版基础（安装已合并原版的定制版升级包，保留定制功能）"
+            : "可用下方按钮升级本地原版基础（三方合并，保留定制功能）")
           : "原版仅供查看说明，覆盖安装会丢失本地定制功能";
         const tag = document.createElement("span");
         tag.className = "ref-tag";
@@ -79,12 +85,15 @@
       showNotice(noticeText, false);
     }
 
-    // 原版基础升级动作（三方合并），仅在源码工作区可用且官方确有新版时显示。
+    // 原版基础升级动作：源码工作区为三方合并，安装版为定制版升级包；官方确有新版且可用时显示。
     const action = (Array.isArray(m.actions) ? m.actions : []).find((a) => a.target === "baseline");
     const showAction = !!(m.baselineUpgradable && action && action.enabled);
     baselineAction.classList.toggle("hidden", !showAction);
     btnBaseline.textContent = showAction ? (action.label || "升级原版基础") : "升级原版基础";
-    baselineHint.textContent = "下载官方新版源码做三方合并；升级前自动备份，升级后校验并保留全部定制功能";
+    const pkgVersion = m.baselineUpgrade && m.baselineUpgrade.packageVersion;
+    baselineHint.textContent = isPackage
+      ? `下载并安装已合并原版 v${m.baselineUpgrade.version} 的定制版升级包 v${pkgVersion}；仅替换程序文件，升级前自动备份，保留全部定制功能与个人数据`
+      : "下载官方新版源码做三方合并；升级前自动备份，升级后校验并保留全部定制功能";
   }
 
   async function refresh() {
@@ -144,6 +153,13 @@
     try {
       const result = await api.upgradeBaseline();
       if (result && result.error) throw new Error(result.error);
+      if (result && result.ok && result.mode === "package") {
+        // 安装版：升级包已下载并交给静默安装助手，主进程即将退出；保持忙碌态。
+        headline.textContent = result.headline || "原版基础升级包已就绪";
+        subhead.textContent = "塘里即将退出并安装新版，完成后会自动打开（定制功能与个人数据保留）";
+        showNotice(result.message || "正在安装升级包…", false);
+        return;
+      }
       setBusy(false);
       if (result && result.ok) {
         // 合并完成后重新取模型：当前原版版本行会显示新的本地基线。

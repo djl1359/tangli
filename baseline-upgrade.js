@@ -31,32 +31,63 @@ function isNewerVersion(newer, current) {
 
 // 依据「当前基线 / 网络最新版 / 运行环境」判定能否升级原版基础。
 // environment: { hasLocalSync, hasState, baselineSource }
-function assessUpgrade({ baseline, latest, environment = {} } = {}) {
+// 两条路径：
+//   merge   —— 源码工作区：下载官方源码做三方合并（tools/local-sync.cjs）；
+//   package —— 安装版：下载并安装已合并新原版基础的定制版升级包（只替换程序文件，
+//              保留全部定制功能与个人数据），因此要求最新定制版已声明包含该原版基础。
+function assessUpgrade({ baseline, latest, environment = {}, customVersion = "", customLatest = "", customBaseline = "" } = {}) {
   const current = strictVersion(baseline);
   const target = strictVersion(latest);
   const workspace = environment && environment.hasLocalSync === true && environment.hasState === true;
   const newer = current && target ? isNewerVersion(target, current) : false;
 
+  const cv = strictVersion(customVersion);
+  const cl = strictVersion(customLatest);
+  const cb = strictVersion(customBaseline);
+  const hasNewerCustom = !!(cv && cl && isNewerVersion(cl, cv));
+  // 最新定制版声明的原版基础必须覆盖官方最新原版版本。
+  const packageCoversTarget = !!(cb && target && !isNewerVersion(target, cb));
+
   let eligible = false;
+  let mode = "";
+  let packageVersion = "";
   let reason = "";
   if (!current) reason = "本地原版基线版本无法识别";
   else if (!target) reason = "原版最新版本暂不可用";
   else if (!newer) reason = "原版基础已是最新";
-  else if (!workspace) reason = "当前为安装版，缺少本地源码工作区与基线快照";
-  else { eligible = true; reason = "可升级原版基础"; }
+  else if (workspace) {
+    eligible = true; mode = "merge"; reason = "可升级原版基础";
+  } else if (hasNewerCustom && packageCoversTarget) {
+    eligible = true; mode = "package"; packageVersion = cl; reason = "可升级原版基础";
+  } else if (hasNewerCustom) {
+    reason = `最新定制版 v${cl} 尚未合并原版 v${target}`;
+  } else {
+    reason = `最新定制版尚未合并原版 v${target}，请等待新版定制版发布`;
+  }
+
+  let notice = "";
+  if (newer) {
+    if (eligible && mode === "merge") {
+      notice = `原版基础有新版本 v${target}：可一键下载官方源码做三方合并，升级前自动备份，升级后校验并保留全部定制功能；请勿用原版覆盖安装，否则本地定制功能将全部丢失。`;
+    } else if (eligible && mode === "package") {
+      notice = `原版基础有新版本 v${target}：将下载并安装已合并原版 v${target} 的定制版升级包 v${packageVersion}（仅替换程序文件，升级前自动备份，保留全部定制功能与个人数据）；请勿用原版覆盖安装，否则本地定制功能将全部丢失。`;
+    } else {
+      notice = `原版基础有新版本 v${target}：${reason}；请勿用原版覆盖安装，否则本地定制功能将全部丢失。`;
+    }
+  }
 
   return Object.freeze({
     eligible,
     reason,
+    mode,
+    packageVersion,
     version: target,
     baseline: current,
     workspace,
     baselineSource: (environment && environment.baselineSource) || "manifest",
     label: eligible ? `升级原版基础到 v${target}` : "",
-    // 供窗口提示区展示的文案：明确「三方合并」而非「覆盖安装原版」。
-    notice: !newer ? "" : eligible
-      ? `原版基础有新版本 v${target}：可一键下载官方源码做三方合并，升级前自动备份，升级后校验并保留全部定制功能；请勿用原版覆盖安装，否则本地定制功能将全部丢失。`
-      : `原版基础有新版本 v${target}：当前为安装版，请在源码版工作区执行「升级原版基础」；请勿用原版覆盖安装，否则本地定制功能将全部丢失。`,
+    // 供窗口提示区展示的文案：明确升级方式（三方合并 / 升级包），而非「覆盖安装原版」。
+    notice,
   });
 }
 
@@ -88,11 +119,23 @@ function verifyCustomFeatures(contents) {
 }
 
 // 构造交给渲染层的升级结果（含可展示文案）。
-function buildUpgradeResult({ version, baseline, backup, report, verified, conflicts = 0 }) {
+// mode = "package" 时表示安装版路径：下载并安装已合并新原版基础的定制版升级包，
+// 由静默安装助手在安装后校验 asar 内的定制功能指纹。
+function buildUpgradeResult({ version, baseline, backup, report, verified, conflicts = 0, mode = "merge", packageVersion = "" }) {
   const v = strictVersion(version);
+  const pkg = strictVersion(packageVersion);
+  if (mode === "package" && v && pkg) {
+    return Object.freeze({
+      ok: true, mode: "package", version: v, baseline: strictVersion(baseline), packageVersion: pkg,
+      backup: "", report: "", conflicts: 0, missing: [],
+      headline: "原版基础升级包已就绪",
+      message: `正在下载并安装已合并原版 v${v} 的定制版升级包 v${pkg}；塘里即将退出，安装完成后会自动打开，保留全部定制功能与个人数据。`,
+    });
+  }
   const ok = !!v && !!verified && verified.ok === true;
   return Object.freeze({
     ok,
+    mode: "merge",
     version: v,
     baseline: strictVersion(baseline),
     backup: String(backup || ""),

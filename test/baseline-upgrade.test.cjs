@@ -30,12 +30,35 @@ test("assessUpgrade 仅在「官方更新 + 源码工作区」时允许升级", 
   assert.equal(bu.assessUpgrade({ baseline: "", latest: "1.4.1", environment: env }).eligible, false);
   assert.equal(bu.assessUpgrade({ baseline: "1.4.0", latest: "1.4;evil", environment: env }).eligible, false);
 
-  const installed = bu.assessUpgrade({ baseline: "1.4.0", latest: "1.4.1",
-    environment: { hasLocalSync: false, hasState: false, baselineSource: "manifest" } });
+  // 安装版：没有源码工作区，只有「最新定制版已合并新原版基础」时才可走升级包路径。
+  const installedEnv = { hasLocalSync: false, hasState: false, baselineSource: "manifest" };
+  const installed = bu.assessUpgrade({ baseline: "1.4.0", latest: "1.4.1", environment: installedEnv,
+    customVersion: "1.4.20", customLatest: "1.4.20", customBaseline: "1.4.0" });
   assert.equal(installed.eligible, false);
   assert.equal(installed.workspace, false);
-  assert.match(installed.notice, /请在源码版工作区执行/);
-  assert.match(installed.reason, /安装版/);
+  assert.match(installed.reason, /最新定制版尚未合并原版 v1\.4\.1/);
+  assert.match(installed.notice, /最新定制版尚未合并原版 v1\.4\.1/);
+  assert.doesNotMatch(installed.notice, /请在源码版工作区执行/);
+
+  const packaged = bu.assessUpgrade({ baseline: "1.4.0", latest: "1.4.1", environment: installedEnv,
+    customVersion: "1.4.20", customLatest: "1.4.21", customBaseline: "1.4.1" });
+  assert.equal(packaged.eligible, true);
+  assert.equal(packaged.mode, "package");
+  assert.equal(packaged.packageVersion, "1.4.21");
+  assert.equal(packaged.label, "升级原版基础到 v1.4.1");
+  assert.match(packaged.notice, /定制版升级包 v1\.4\.21/);
+  assert.match(packaged.notice, /保留全部定制功能与个人数据/);
+
+  // 最新定制版有新版，但声明的原版基础还没跟上 → 不可升级。
+  const lagging = bu.assessUpgrade({ baseline: "1.4.0", latest: "1.4.1", environment: installedEnv,
+    customVersion: "1.4.20", customLatest: "1.4.21", customBaseline: "1.4.0" });
+  assert.equal(lagging.eligible, false);
+  assert.match(lagging.reason, /尚未合并原版 v1\.4\.1/);
+
+  // 缺少发布说明声明（旧 Release）→ 保守不可升级。
+  const undeclared = bu.assessUpgrade({ baseline: "1.4.0", latest: "1.4.1", environment: installedEnv,
+    customVersion: "1.4.20", customLatest: "1.4.21", customBaseline: "" });
+  assert.equal(undeclared.eligible, false);
 });
 
 test("syncArgs 只接受严格版本号，且明确区分 dry-run 与 --apply", () => {
@@ -101,10 +124,25 @@ test("更新中心模型：可升级原版基础但绝不生成原版安装目�
   const installed = uc.buildUpdateCenterModel({
     ...base, baselineEnvironment: { hasLocalSync: false, hasState: false, baselineSource: "manifest" },
   });
-  assert.equal(installed.baselineUpgradable, false);
+  assert.equal(installed.baselineUpgradable, false, "旧 Release 未声明原版基础时安装版保守不可升级");
   assert.equal(installed.actions[0].enabled, false);
   assert.equal(installed.rows[3].upgradeAvailable, false);
-  assert.match(installed.originalNotice, /请在源码版工作区执行/);
+  assert.match(installed.originalNotice, /最新定制版尚未合并原版 v1\.4\.1/);
+
+  // 安装版 + 最新定制版已合并新原版基础 → 升级包路径可用，仍不生成原版安装目标。
+  const installedPkg = uc.buildUpdateCenterModel({
+    ...base, customLatest: "1.4.21",
+    customRelease: { version: "1.4.21", assets: [], baseline: "1.4.1" },
+    baselineEnvironment: { hasLocalSync: false, hasState: false, baselineSource: "manifest" },
+  });
+  assert.equal(installedPkg.baselineUpgradable, true);
+  assert.equal(installedPkg.baselineUpgrade.mode, "package");
+  assert.equal(installedPkg.baselineUpgrade.packageVersion, "1.4.21");
+  assert.equal(installedPkg.actions[0].enabled, true);
+  assert.equal(installedPkg.actions[0].mode, "package");
+  assert.equal(installedPkg.originalInstallDisabled, true);
+  assert.equal(Object.prototype.hasOwnProperty.call(installedPkg.installTargets, "original"), false);
+  assert.match(installedPkg.originalNotice, /定制版升级包 v1\.4\.21/);
 
   // 网络查询失败时不得出现升级动作。
   const offline = uc.buildUpdateCenterModel({

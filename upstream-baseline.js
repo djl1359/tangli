@@ -21,7 +21,7 @@ const path = require("node:path");
 // 随包发布的权威基线：与 .local-sync/state.json 的 baseline.version 保持一致。
 // 标记行供 tools/local-sync.cjs 在 --apply / rebase 成功后自动改写，勿手动改动格式。
 // BEGIN BASELINE MANIFEST
-const FALLBACK_BASELINE = Object.freeze({ version: "1.4.0", tag: "v1.4.0" });
+const FALLBACK_BASELINE = Object.freeze({ version: "1.4.1", tag: "v1.4.1" });
 // END BASELINE MANIFEST
 
 function normalizeVersion(value) {

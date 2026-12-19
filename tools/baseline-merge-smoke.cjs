@@ -32,13 +32,51 @@ function prepare() {
     },
   });
   fs.mkdirSync(path.join(work, ".local-sync"), { recursive: true });
-  fs.copyFileSync(path.join(root, ".local-sync", "state.json"), path.join(work, ".local-sync", "state.json"));
-  fs.cpSync(path.join(root, ".local-sync", "baseline-v1.4.0"),
-    path.join(work, ".local-sync", "baseline-v1.4.0"), { recursive: true });
+  // 隔离工作区模拟「源码仍是旧基线 v1.4.0 的 1.4.20 定制版」状态：
+  //   1. 把 state.json 与随包常量重置回 1.4.0；
+  //   2. 官方 v1.4.1 改动的文件从最近一次真实升级备份回滚（没有备份时回滚到基线快照），
+  //      并删除 v1.4.1 才新增的文件，避免「本地已是 1.4.1」造成假冲突。
+  const state = JSON.parse(fs.readFileSync(path.join(root, ".local-sync", "state.json"), "utf8"));
+  state.baseline = { version: "1.4.0", tag: "v1.4.0", path: ".local-sync/baseline-v1.4.0",
+    source: "https://github.com/devin2255/tangli", capturedAt: new Date().toISOString() };
+  state.history = [];
+  fs.writeFileSync(path.join(work, ".local-sync", "state.json"), JSON.stringify(state, null, 2) + "\n", "utf8");
+  const manifestPath = path.join(work, "upstream-baseline.js");
+  fs.writeFileSync(manifestPath, fs.readFileSync(manifestPath, "utf8").replace(
+    /(const FALLBACK_BASELINE = Object\.freeze\(\{ version: ")[^"]+(", tag: ")[^"]+(" \}\);)/,
+    '$11.4.0$2v1.4.0$3'), "utf8");
+  const baseDir = path.join(root, ".local-sync", "baseline-v1.4.0");
+  fs.cpSync(baseDir, path.join(work, ".local-sync", "baseline-v1.4.0"), { recursive: true });
+  const backupsRoot = path.join(root, ".local-sync", "backups");
+  const backupName = fs.existsSync(backupsRoot)
+    ? fs.readdirSync(backupsRoot).filter((n) => n.startsWith("pre-sync-")).sort().pop() : "";
+  const backupDir = backupName ? path.join(backupsRoot, backupName) : "";
+  const OFFICIAL_CHANGED = ["README.md", "dock/native/preview.cs", "docs/downloads/chart.svg",
+    "docs/downloads/history.json", "gift-site/README.md", "gift-site/index.html",
+    "gift-worker/pages-gateway.mjs", "package-lock.json", "package.json", "tools/gift-preview.cjs",
+    "web/gift-link.js"];
+  for (const rel of OFFICIAL_CHANGED) {
+    const from = backupDir && fs.existsSync(path.join(backupDir, rel))
+      ? path.join(backupDir, rel) : path.join(baseDir, rel);
+    if (fs.existsSync(from)) fs.copyFileSync(from, path.join(work, rel));
+  }
+  for (const rel of ["docs/releases/v1.4.1.md", "gift-site/download.html"]) {
+    fs.rmSync(path.join(work, rel), { force: true });
+  }
+  // 优先复用本机已下载的官方源码包，避免烟测重复下载 80MB。
+  const candidates = [
+    process.env.TANGLI_OFFICIAL_ARCHIVE,
+    path.join(os.tmpdir(), "tangli-official-1.4.1-full.zip"),
+    path.join(os.tmpdir(), "tangli-official-1.4.1.zip"),
+  ].filter(Boolean);
+  archive = candidates.find((p) => fs.existsSync(p) && fs.statSync(p).size > 1024 * 1024) || "";
 }
 
+let archive = "";
+
 function cli(args) {
-  const r = spawnSync(process.execPath, [path.join(work, "tools", "local-sync.cjs"), ...args], {
+  const full = args[0] === "sync" && archive ? [...args, "--archive", archive] : args;
+  const r = spawnSync(process.execPath, [path.join(work, "tools", "local-sync.cjs"), ...full], {
     cwd: work, encoding: "utf8", timeout: 600000, maxBuffer: 64 * 1024 * 1024, windowsHide: true,
   });
   assert.equal(r.error, undefined, "local-sync 启动失败：" + (r.error && r.error.message));

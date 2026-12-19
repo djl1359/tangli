@@ -10,9 +10,11 @@ const {
 } = require("../upstream-baseline");
 
 test("FALLBACK_BASELINE 是官方基线而非定制版号", () => {
-  assert.equal(FALLBACK_BASELINE.version, "1.4.0");
-  assert.equal(FALLBACK_BASELINE.tag, "v1.4.0");
+  // 随包基线常量由 tools/local-sync.cjs 在基线升级时同步；这里校验格式与独立性。
+  assert.match(FALLBACK_BASELINE.version, /^\d+\.\d+\.\d+$/);
+  assert.equal(FALLBACK_BASELINE.tag, "v" + FALLBACK_BASELINE.version);
   assert.notEqual(FALLBACK_BASELINE.version, require("../package.json").version);
+  assert.equal(FALLBACK_BASELINE.version, "1.4.1");
 });
 
 test("normalizeVersion 去除 v 前缀与空白", () => {
@@ -55,9 +57,9 @@ test("readBaseline 从存在的 state.json 读取真实基线", () => {
 
 test("resolveBaseline 关键回归：候选无效时绝不回退到定制版号", () => {
   // 这正是截图中的 bug：原版基线读不到时错误显示为 1.4.15/1.4.16。
-  assert.equal(resolveBaseline("", "1.4.16"), "1.4.0");
-  assert.equal(resolveBaseline(null, "1.4.15"), "1.4.0");
-  assert.equal(resolveBaseline("bad", "1.4.16"), "1.4.0");
+  assert.equal(resolveBaseline("", "1.4.16"), FALLBACK_BASELINE.version);
+  assert.equal(resolveBaseline(null, "1.4.15"), FALLBACK_BASELINE.version);
+  assert.equal(resolveBaseline("bad", "1.4.16"), FALLBACK_BASELINE.version);
 });
 
 test("resolveBaseline 有合法候选时使用候选", () => {
