@@ -15,6 +15,8 @@
 
 定制版安装文件未做代码签名，首次运行可能触发 Windows SmartScreen 提示，请选择保留并运行。`SHA256SUMS.txt` 随每个 Release 提供，可用于校验下载文件。
 
+> **下个发布版本起**：每个 Release 额外提供两个**安装版升级包**（NSIS exe，双击即可升级，自带卸载回退，支持 `/S` 静默）：`Tangli-v<版本>-OriginalUpgrade-Setup.exe` 把官方原版安装版升级为定制版，`Tangli-v<版本>-CustomUpgrade-Setup.exe` 把已有定制版增量升级到新版。原有的 zip 补丁继续保留作兼容。校验见 `SHA256SUMS-Upgrade-v<版本>.txt`。
+
 > **更新中心**：托盘右键「检查更新（原版 / 定制版）」打开无边框美化窗口（自绘可拖动标题栏），显示四行版本；其中「当前版本（定制版）」「当前原版版本」读本地，两行「最新版本」只读网络（查询失败显示 `—` 并提示）。点击带 ↻ 的定制版最新版本号即可自动下载并静默安装（校验 SHA-256 后结束占用进程、`/S` 静默安装、自动重开最新版，保留池塘设置）；「原版完整说明 / 定制版完整说明」分别打开各自仓库最新 Release 说明。详见[版本说明与链接.md](版本说明与链接.md)第〇节与[本地定制说明.md](本地定制说明.md)。
 
 > **消息走马灯提醒（v1.4.15 可设置）**：系统/微信/QQ 新消息，以及双击隐藏桌面图标时，在桌面第二行附近以 1/3 屏宽走马灯滚动提示。托盘「走马灯消息设置」或「池塘设置 → 消息提醒」可配置总开关、提醒的消息类型（微信 / QQ / 系统通知 / 桌面操作）、滚动速度（慢 / 正常 / 快）与滚动次数（1–10 次），即时生效并记住；仅显示来源与短提示，不展示消息正文。
@@ -335,7 +337,7 @@
 
 ## 自动发布
 
-仓库内的 `.github/workflows/local-release.yml` 会在 `package.json` 版本变化时自动构建 Windows 安装版与便携版，创建或更新对应 `v<版本>` 的 Release 并上传安装包与 `SHA256SUMS.txt`。需要仓库 Actions 具备 `contents: write` 权限。
+仓库内的 `.github/workflows/local-release.yml` 会在 `package.json` 版本变化时自动构建 Windows 安装版、便携版、zip 补丁与两个安装版升级包，创建或更新对应 `v<版本>` 的 Release 并上传全部产物与校验文件。需要仓库 Actions 具备 `contents: write` 权限。本地手动发布顺序：`node tools/local-version.cjs` → 两个 `electron-builder` 构建 → `node tools/build-original-patch.cjs 1.4.0` → `node tools/build-upgrade-installers.cjs 1.4.0` → 生成校验文件并上传 Release。
 
 ## 开源协议
 

@@ -64,6 +64,12 @@ jobs:
             "$setupHash  Tangli-v$env:TANGLI_VERSION-Setup.exe",
             "$portableHash  Tangli-v$env:TANGLI_VERSION-Windows-x64.exe"
           ) | Set-Content -LiteralPath "dist/SHA256SUMS.txt" -Encoding utf8
+          # 原版升级补丁（zip 兼容包）与两个安装版升级包，均从本次构建的 app.asar 生成。
+          node tools/build-original-patch.cjs 1.4.0
+          Copy-Item -LiteralPath "dist/Tangli-v$env:TANGLI_VERSION-原版升级补丁.zip" -Destination "dist/Tangli-v$env:TANGLI_VERSION-OriginalPatch.zip"
+          $patchHash = (Get-FileHash -Algorithm SHA256 -LiteralPath "dist/Tangli-v$env:TANGLI_VERSION-OriginalPatch.zip").Hash.ToLowerInvariant()
+          "$patchHash  Tangli-v$env:TANGLI_VERSION-OriginalPatch.zip" | Set-Content -LiteralPath "dist/SHA256SUMS-OriginalPatch-v$env:TANGLI_VERSION.txt" -Encoding utf8
+          node tools/build-upgrade-installers.cjs 1.4.0
           Get-ChildItem -LiteralPath dist -Filter 'Tangli-v*' | Select-Object Name, Length
 
       - name: Write release notes
@@ -94,7 +100,12 @@ jobs:
           $assets = @(
             "dist/Tangli-v$env:TANGLI_VERSION-Setup.exe",
             "dist/Tangli-v$env:TANGLI_VERSION-Windows-x64.exe",
-            "dist/SHA256SUMS.txt"
+            "dist/SHA256SUMS.txt",
+            "dist/Tangli-v$env:TANGLI_VERSION-OriginalPatch.zip",
+            "dist/SHA256SUMS-OriginalPatch-v$env:TANGLI_VERSION.txt",
+            "dist/Tangli-v$env:TANGLI_VERSION-OriginalUpgrade-Setup.exe",
+            "dist/Tangli-v$env:TANGLI_VERSION-CustomUpgrade-Setup.exe",
+            "dist/SHA256SUMS-Upgrade-v$env:TANGLI_VERSION.txt"
           )
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) {
