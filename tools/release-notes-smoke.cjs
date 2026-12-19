@@ -1,4 +1,4 @@
-// Electron integration smoke test for the tray "检查更新" notes dialog.
+// Electron integration smoke test for the tray "关于" notes dialog.
 // Stubs desktop attachment so the user's wallpaper is not changed.
 const electron = require("electron");
 const fs = require("node:fs");
@@ -52,8 +52,8 @@ app.whenReady().then(() => {
       const pass = first.message === "当前已是最新版本" &&
         /定制版/.test(first.detail) && /原版/.test(first.detail) &&
         JSON.stringify(first.buttons) === JSON.stringify(["知道了", "原版完整说明", "定制版完整说明"]) &&
-        opened[0] === "https://github.com/devin2255/tangli/releases/tag/v1.4.1" &&
-        opened[1] === "https://github.com/djl1359/tangli/releases/tag/v1.4.12";
+        opened[0] === "https://github.com/devin2255/tangli/releases/latest" &&
+        opened[1] === "https://github.com/djl1359/tangli/releases/latest";
       if (!pass) throw new Error("dialog mismatch: " + JSON.stringify(expected));
       fs.writeFileSync(${JSON.stringify(path.join(root, "dist", "release-notes-smoke.json"))}, JSON.stringify({ ok: true, expected }, null, 2));
       app.quit();

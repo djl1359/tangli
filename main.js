@@ -534,10 +534,6 @@ function refreshTrayMenu() {
   const on = wallpaperOn;
   const dockState = dockTools?.state();
   const login = loginMenuItem();
-  const updateLabel = updatePhase === "checking" ? "正在检查更新…" :
-    updatePhase === "downloading" ? `正在下载更新 ${updatePercent}%` :
-    updatePhase === "installing" ? "正在启动更新…" :
-    updatePhase === "ready" || updatePhase === "confirming" ? `安装更新 v${updateDownload.version}…` : "检查更新…";
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: on ? "恢复窗口" : "铺到桌面", click: () => toggleWallpaper() },
     ...(login ? [login] : []),
@@ -560,8 +556,7 @@ function refreshTrayMenu() {
     { label: "走马灯消息设置", click: () => openNoticeSettings() },
     { label: "测试走马灯提醒", click: () => publishNoticeMarquee("微信有新消息 · 走马灯提醒测试", "desktop", true) },
     { label: "检查更新（原版 / 定制版）", click: () => openUpdateCenter() },
-    { label: updateLabel, enabled: !["checking", "downloading", "prompting", "confirming", "installing"].includes(updatePhase), click: () => checkUpdates(true) },
-    { label: `当前版本 ${require("./package.json").version} · 更新说明`, click: () => showInstalledUpdateNotes().catch(logWallpaperError) },
+    { label: "关于", click: () => showInstalledUpdateNotes().catch(logWallpaperError) },
     { type: "separator" },
     { label: "退出", click: () => app.quit() },
   ]));

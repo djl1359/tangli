@@ -11,6 +11,9 @@
 //   node tools/local-version.cjs            # bump only when watched code changed
 //   node tools/local-version.cjs --force    # bump unconditionally
 //   node tools/local-version.cjs --quiet    # suppress stdout
+//   node tools/local-version.cjs --sync-fingerprint
+//        # accept the current source as the same local version (no bump).
+//        # Used when a change is folded into an already published version.
 //
 // The script is also invoked by start-tangli.cmd through Electron's bundled
 // Node runtime, so it needs no separate Node.js installation.
@@ -111,6 +114,7 @@ function main() {
   const args = new Set(process.argv.slice(2));
   const force = args.has("--force");
   const quiet = args.has("--quiet");
+  const syncFingerprint = args.has("--sync-fingerprint");
   const say = (message) => { if (!quiet) console.log(message); };
 
   const fp = fingerprint();
@@ -128,10 +132,23 @@ function main() {
       updatedAt: new Date().toISOString(),
     };
     writeJson(stateFile, state);
-    if (!force) {
+    if (!force && !syncFingerprint) {
       say(`LOCAL_VERSION baseline ${current} ${fp.slice(0, 12)}`);
       return;
     }
+  }
+
+  // Fold the current source into the existing version: accept the new
+  // fingerprint without bumping package.json (used for in-place revisions
+  // of an already published version).
+  if (syncFingerprint) {
+    state.version = current;
+    state.fingerprint = fp;
+    state.watched = watched.slice();
+    state.updatedAt = new Date().toISOString();
+    writeJson(stateFile, state);
+    say(`LOCAL_VERSION sync (no bump) ${current} ${fp.slice(0, 12)}`);
+    return;
   }
 
   if (state.fingerprint !== fp || force) {
