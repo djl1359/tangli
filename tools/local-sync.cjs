@@ -457,6 +457,27 @@ function buildMerge(state, upstreamDir, upstreamVersion, tag) {
   return { dir, mergedDir, upstreamDir, conflicts, md, classify: c, officialRows };
 }
 
+// 同步随包发布的权威基线常量：安装版不包含 .local-sync/state.json，
+// 检查更新窗口与设置面板依赖 upstream-baseline.js 的 FALLBACK_BASELINE。
+// 升级官方基线后若不更新此常量，安装版会一直显示旧基线版本。
+function syncBaselineManifest(version, tag) {
+  const target = path.join(root, "upstream-baseline.js");
+  try {
+    const text = fs.readFileSync(target, "utf8");
+    const cleanVersion = String(version).replace(/^v/, "");
+    const cleanTag = cleanVersion ? "v" + cleanVersion : String(tag);
+    const updated = text.replace(
+      /(\/\/ BEGIN BASELINE MANIFEST\s*\n)const FALLBACK_BASELINE = Object\.freeze\(\{ version: "[^"]+", tag: "[^"]+" \}\);/,
+      '$1const FALLBACK_BASELINE = Object.freeze({ version: "' + cleanVersion + '", tag: "' + cleanTag + '" });'
+    );
+    if (updated === text) return "no-manifest-marker";
+    fs.writeFileSync(target, updated, "utf8");
+    return "ok";
+  } catch (e) {
+    return "skipped(" + (e && e.message ? e.message : String(e)) + ")";
+  }
+}
+
 function applyMerge(plan, state, upstreamVersion, tag) {
   if (plan.conflicts.length) throw new Error("存在 " + plan.conflicts.length + " 处冲突，已拒绝自动应用。请先查看 " + path.join(plan.dir, "upgrade-report.md"));
   const backup = path.join(backupsDir, "pre-sync-" + stamp());
@@ -466,6 +487,8 @@ function applyMerge(plan, state, upstreamVersion, tag) {
 
   for (const rel of listFiles(plan.mergedDir)) copyFile(path.join(plan.mergedDir, rel), path.join(root, rel));
 
+  // 先记录旧基线，再覆盖 state.baseline（原实现顺序颠倒，导致 history.from 错误地等于新版本）。
+  const previousBaseline = String((state.baseline && state.baseline.version) || "");
   const newBaseRel = ".local-sync/baseline-v" + upstreamVersion;
   const newBaseDir = path.resolve(root, newBaseRel);
   copyDir(plan.upstreamDir, newBaseDir);
@@ -477,13 +500,16 @@ function applyMerge(plan, state, upstreamVersion, tag) {
     capturedAt: new Date().toISOString(),
   };
   state.history.push({
-    from: plan.classify && state.baseline ? state.baseline.version : "",
+    from: previousBaseline,
     to: upstreamVersion,
     at: new Date().toISOString(),
     backup: path.relative(root, backup).replace(/\\/g, "/"),
     report: path.relative(root, path.join(plan.dir, "upgrade-report.md")).replace(/\\/g, "/"),
   });
   writeJson(stateFile, state);
+
+  // 随包基线常量同步，保证安装版与源码版显示一致。
+  const manifest = syncBaselineManifest(upstreamVersion, tag);
 
   // 源码变化后由版本脚本自动 +1
   const vres = run(process.execPath, [path.join(root, "tools", "local-version.cjs")], { cwd: root, allowMissing: true });
@@ -492,7 +518,7 @@ function applyMerge(plan, state, upstreamVersion, tag) {
     after.localVersion = readJson(path.join(root, "package.json")).version;
     writeJson(stateFile, after);
   } catch (_) {}
-  return { backup, versionScript: okExit(vres) || /bump/i.test(vres.stdout) ? "ok" : "skipped(" + vres.status + ")" };
+  return { backup, versionScript: okExit(vres) || /bump/i.test(vres.stdout) ? "ok" : "skipped(" + vres.status + ")", baselineManifest: manifest };
 }
 
 // ---------- 命令 ----------
@@ -615,6 +641,7 @@ async function cmdSync(args) {
     console.log("已应用合并结果到 " + root);
     console.log("自动备份：" + path.relative(root, applied.backup).replace(/\\/g, "/"));
     console.log("版本脚本：" + applied.versionScript);
+    console.log("随包基线常量：" + applied.baselineManifest);
     console.log("新基线：v" + upstreamVersion);
   } else {
     console.log("这是 dry-run，未修改项目文件。确认报告后加 --apply 应用。");
@@ -637,8 +664,10 @@ function cmdRebase(args) {
   };
   state.updatedAt = new Date().toISOString();
   writeJson(stateFile, state);
+  const manifest = syncBaselineManifest(version, "v" + version);
   console.log(info);
   console.log("基线已更新为 v" + version + "（本机源码未改动）");
+  console.log("随包基线常量：" + manifest);
 }
 
 async function main() {

@@ -129,6 +129,37 @@ try {
   if ($installer.ExitCode -ne 0) { throw ('安装程序未成功完成（代码 ' + $installer.ExitCode + '）。') }
   if (-not [System.IO.File]::Exists($targetExe)) { throw '安装后未找到主程序。' }
 
+  # 校验定制功能完整性：确认新版 app.asar 内含关键定制模块指纹，
+  # 避免「升级后本地定制功能消失」。失败则中止启动并提示，不写出 ready 令牌。
+  Set-Progress '正在校验定制功能完整性…'
+  Save-Status 'verifying-custom'
+  $asarPath = [System.IO.Path]::Combine($installPath, 'resources', 'app.asar')
+  if (-not [System.IO.File]::Exists($asarPath)) { throw '升级后未找到 app.asar，定制功能校验失败。' }
+  $markerMap = [ordered]@{
+    'wechat-notify' = 'createFlashGovernor'
+    'notice-marquee' = 'wallpaper:notice-marquee'
+    'notice-settings' = 'notice-settings.json'
+    'fish-tabs' = 'data-fish-pane'
+    'update-center' = 'originalInstallDisabled'
+    'desktop-icons' = '双击鼠标隐藏了桌面图标'
+  }
+  $missingKeys = @()
+  try {
+    $reader = New-Object System.IO.StreamReader($asarPath, [System.Text.Encoding]::UTF8, $true)
+    try { $asarText = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    foreach ($key in $markerMap.Keys) {
+      if (-not $asarText.Contains([string]$markerMap[$key])) { $missingKeys += $key }
+    }
+  } catch {
+    throw ('定制功能校验读取失败：' + $_.Exception.Message)
+  }
+  if ($missingKeys.Count -gt 0) {
+    $missingText = [string]::Join(',', $missingKeys)
+    [Console]::WriteLine('verify|missing|' + $missingText)
+    throw ('升级后的版本缺少本地定制功能（' + $missingText + '），已停止启动。请保留备份并联系维护者。')
+  }
+  [Console]::WriteLine('verify|ok')
+
   # 安装完成后启动最新版。
   Set-Progress '安装完成，正在启动最新版本…'
   Save-Status 'launching'

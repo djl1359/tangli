@@ -16,6 +16,7 @@ const { duetMoves } = require("./web/boss-dance.js");
 const { buildReleaseNotesDialog, urlForResponse } = require("./release-notes");
 const RELEASE_NOTES_CONFIG = require("./release-notes.json");
 const { buildUpdateCenterModel, parseTag, normalizeVersion } = require("./update-center");
+const { readBaseline: readUpstreamBaseline, resolveBaseline: resolveUpstreamBaseline } = require("./upstream-baseline");
 const { setupDownload, checksumFor, isTrustedSetupURL, downloadPaths } = require("./silent-installer");
 const { parseNoticeLine, noticeMessage, createNoticeGovernor } = require("./notice-monitor");
 const { buildMarqueeModel } = require("./notice-marquee");
@@ -789,11 +790,9 @@ async function fetchReleaseInfo(repository) {
 
 async function buildUpdateCenterVersions() {
   const customVersion = normalizeVersion(require("./package.json").version);
-  let originalBaseline = customVersion;
-  try {
-    const state = JSON.parse(fs.readFileSync(path.join(__dirname, ".local-sync", "state.json"), "utf8"));
-    originalBaseline = normalizeVersion(state && state.baseline && state.baseline.version) || customVersion;
-  } catch (_) { /* 无基线时退化为当前版本 */ }
+  // 官方基线与定制版号是两条独立版本线：读不到 state.json 时必须回退到随包
+  // 权威基线，绝不能回退到 customVersion（否则安装版会把原版显示为 1.4.16）。
+  const originalBaseline = resolveUpstreamBaseline(readUpstreamBaseline(), customVersion);
 
   const [customResult, originalResult] = await Promise.allSettled([
     fetchReleaseInfo(RELEASE_NOTES_CONFIG.custom.repository),
@@ -1696,13 +1695,9 @@ ipcMain.handle("update-center:close", () => { updateCenterWindow?.close(); retur
 // local version in the pond settings panel.
 ipcMain.handle("app:versions", () => {
   let local = "";
-  let upstream = "";
   try { local = require("./package.json").version || ""; } catch (_) {}
-  try {
-    const state = JSON.parse(fs.readFileSync(path.join(__dirname, ".local-sync", "state.json"), "utf8"));
-    upstream = (state && state.baseline && state.baseline.version) || "";
-  } catch (_) {}
-  if (!upstream) upstream = local;
+  // 与更新中心使用同一权威来源，避免设置面板与更新中心显示不一致。
+  const upstream = resolveUpstreamBaseline(readUpstreamBaseline(), local);
   return { local, upstream };
 });
 ipcMain.handle("notice:settings:get", () => publicNoticeSettings(noticeSettings));
