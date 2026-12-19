@@ -9,6 +9,7 @@
 //   5. 所有逻辑无副作用、不触碰网络与进程，便于单元测试。
 
 const { parseVersion, compareVersions } = require("./updater");
+const { assessUpgrade } = require("./baseline-upgrade");
 
 const DEFAULT_CONFIG = Object.freeze({
   original: Object.freeze({
@@ -103,6 +104,8 @@ function buildUpdateCenterModel({
   config = DEFAULT_CONFIG,
   customRelease = null,
   originalRelease = null,
+  // 由主进程注入的本地源码工作区探测结果，用于判定能否升级原版基础。
+  baselineEnvironment = {},
 } = {}) {
   const custom = normalizeVersion(customVersion);
   if (!custom) throw new Error("缺少定制版当前版本号");
@@ -122,6 +125,25 @@ function buildUpdateCenterModel({
   const customUpdatable = customLatestAvailable && isNewer(customLatestV, custom) === true;
   const originalUpdatable = originalLatestAvailable && isNewer(originalLatestV, originalCurrentV) === true;
 
+  // 原版基础升级：把官方新版源码三方合并进本地工作区，保留全部定制功能。
+  // 与「安装原版 Setup.exe 覆盖」是两条完全不同的路径，绝不复用安装目标。
+  const upgrade = assessUpgrade({
+    baseline: originalCurrentV,
+    latest: originalLatestAvailable ? originalLatestV : "",
+    environment: baselineEnvironment,
+  });
+  const baselineUpgradable = upgrade.eligible;
+  const baselineUpgrade = Object.freeze({
+    target: "baseline",
+    version: upgrade.version,
+    baseline: upgrade.baseline,
+    eligible: upgrade.eligible,
+    reason: upgrade.reason,
+    label: upgrade.label,
+    workspace: upgrade.workspace,
+    baselineSource: upgrade.baselineSource,
+  });
+
   const warnings = [];
   if (!customLatestAvailable) warnings.push("定制版版本查询失败");
   if (!originalLatestAvailable) warnings.push("原版版本查询失败");
@@ -135,7 +157,8 @@ function buildUpdateCenterModel({
       unavailable: !customLatestAvailable },
     { key: ROWS.originalCurrent, label: "当前原版版本：", value: originalCurrentV, clickable: false },
     { key: ROWS.originalLatest, label: "原版最新版本：", value: originalLatestV,
-      clickable: false, target: null, referenceOnly: true, unavailable: !originalLatestAvailable },
+      clickable: false, target: null, referenceOnly: true, unavailable: !originalLatestAvailable,
+      upgradeAvailable: baselineUpgradable },
   ];
 
   // 两个「完整说明」始终指向各自仓库的最新版说明：查询成功用精确 tag，失败用 /releases/latest。
@@ -143,6 +166,14 @@ function buildUpdateCenterModel({
     { label: "原版完整说明", url: notesURL(originalRepo, originalLatestV, originalLatestAvailable), target: "notes-original" },
     { label: "定制版完整说明", url: notesURL(customRepo, customLatestV, customLatestAvailable), target: "notes-custom" },
   ];
+
+  // 可执行的动作：原版基础升级是三方合并，不是安装原版 Setup.exe。
+  const actions = [Object.freeze({
+    label: upgrade.label,
+    target: "baseline",
+    enabled: baselineUpgradable,
+    reason: upgrade.reason,
+  })];
 
   // 仅生成定制版安装目标；原版永不进入安装目标，从源头阻断覆盖定制版。
   const installTargets = {};
@@ -161,11 +192,13 @@ function buildUpdateCenterModel({
     customUpdatable,
     // 原版是否更新仅用于提示文案，不驱动任何安装行为。
     originalUpdatable,
+    // 原版基础升级（三方合并）与「安装原版覆盖」是两条不同路径。
+    baselineUpgradable,
+    baselineUpgrade,
+    actions: Object.freeze(actions),
     // 原版一键安装已禁用：安装原版会覆盖本地定制功能。
     originalInstallDisabled: true,
-    originalNotice: originalUpdatable
-      ? "原版有新版本，仅供查看说明；请勿用原版覆盖安装，否则本地定制功能将全部丢失。"
-      : "",
+    originalNotice: originalUpdatable ? upgrade.notice : "",
     versions: Object.freeze({
       custom, customLatest: customLatestV, originalCurrent: originalCurrentV, originalLatest: originalLatestV,
     }),

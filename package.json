@@ -1,6 +1,6 @@
 {
   "name": "bitan-pond",
-  "version": "1.4.19",
+  "version": "1.4.20",
   "description": "塘里：会跟着天气变化的桌面池塘",
   "main": "main.js",
   "author": "local",
@@ -39,6 +39,7 @@
       "update-channel.json",
       "upstream-baseline.js",
       "upgrade-verify.js",
+      "baseline-upgrade.js",
       "release-notes.js",
       "release-notes.json",
       "update-center.js",

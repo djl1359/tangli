@@ -17,11 +17,14 @@
 //   node tools/local-sync.cjs diff
 //   node tools/local-sync.cjs check
 //   node tools/local-sync.cjs init   --archive <zip> --version <x.y.z>
-//   node tools/local-sync.cjs sync   [--version X | --archive <zip>] [--apply] [--force]
+//   node tools/local-sync.cjs sync   [--version X | --archive <zip>] [--apply] [--force] [--json]
 //   node tools/local-sync.cjs rebase --archive <zip> --version <x.y.z>
+//   node tools/local-sync.cjs restore --backup <.local-sync/backups/...> [--json]
 //
 // sync 默认只做 dry-run：下载官方新版 → 生成对比记录 → 三方合并到预览目录。
 // 只有显式 --apply 且无冲突时才会把合并结果写入项目并自动备份。
+// --json 在 stdout 末尾追加一行 TANGLI_SYNC_RESULT:<json>，供更新中心主进程解析；
+// restore 从 applyMerge 生成的备份恢复项目文件与旧基线，用于升级后校验失败时回退。
 
 const fs = require("node:fs");
 const path = require("node:path");
@@ -37,6 +40,7 @@ const previewsDir = path.join(syncDir, "previews");
 const backupsDir = path.join(syncDir, "backups");
 
 const REPO = "devin2255/tangli";
+const RESULT_PREFIX = "TANGLI_SYNC_RESULT:";
 // 本机已知：子进程退出码 0xC0000409 是误报，stdout 才是可靠信号。
 const FAKE_EXIT = 3221226505;
 const okExit = (r) => r.status === 0 || r.status === FAKE_EXIT;
@@ -44,6 +48,19 @@ const IGNORED_DIRS = new Set(["node_modules", ".git", ".local-sync"]);
 const IGNORED_FILE_RE = /\.bak(?:-|$)|(?:^|-)smoke\.log$|^verify-.*\.log$/i;
 const VERSION_FILES = new Set(["package.json", "package-lock.json"]);
 const VERSION_MARK = "__LOCAL_VERSION__";
+
+// 非功能性文件的冲突解算策略：这些文件三方合并出现冲突时不阻塞升级。
+//   local    —— 本机维护的说明文档，保留本机版本（避免丢失定制说明）；
+//   upstream —— 自动生成的下载统计数据，采用官方新版。
+// 核心源码、配置与资源文件一律不作策略解算，有冲突仍禁止自动应用。
+const CONFLICT_POLICY = Object.freeze({
+  "README.md": "local",
+  "docs/downloads/chart.svg": "upstream",
+  "docs/downloads/history.json": "upstream",
+});
+function conflictPolicy(rel) {
+  return CONFLICT_POLICY[String(rel).replace(/\\/g, "/")] || "";
+}
 
 const DESCRIPTIONS = {
   "desk-input.cs": "桌面双击切换系统图标 + 退出恢复",
@@ -134,7 +151,15 @@ function requireState() {
   if (!fs.existsSync(stateFile)) {
     throw new Error("尚未建立官方基线，请先运行：node tools/local-sync.cjs init --archive <zip> --version <x.y.z>");
   }
-  return readJson(stateFile);
+  const state = readJson(stateFile);
+  // state.json 的 localVersion 可能陈旧（版本实际由 local-version.cjs 指纹机制提升）。
+  // 三方合并用 restoreVersionText 还原 package.json 版本号时必须使用当前真实版本，
+  // 否则升级原版基础会把定制版号回退到旧值，造成版本倒退。
+  try {
+    const current = readJson(path.join(root, "package.json")).version;
+    if (current) state.localVersion = current;
+  } catch (_) {}
+  return state;
 }
 
 function baselineDir(state) {
@@ -367,6 +392,7 @@ function buildMerge(state, upstreamDir, upstreamVersion, tag) {
   const localSet = c.localSet;
   const mergedRows = [];
   const conflicts = [];
+  const resolved = [];
   const preserved = [];
 
   for (const rel of upstreamFiles) {
@@ -381,12 +407,22 @@ function buildMerge(state, upstreamDir, upstreamVersion, tag) {
       if (managed) { b = normalizeVersionText(b); l = normalizeVersionText(l); u = normalizeVersionText(u); }
       const res = threeWayMerge(b, l, u, rel);
       let out = managed ? restoreVersionText(res.text, state.localVersion) : res.text;
+      // 仅对白名单里的非功能性文件自动解算冲突，核心源码冲突仍如实上报。
+      const policy = res.conflicts ? conflictPolicy(rel) : "";
+      if (policy === "local") out = managed ? restoreVersionText(l, state.localVersion) : l;
+      if (policy === "upstream") out = managed ? restoreVersionText(u, state.localVersion) : u;
       fs.mkdirSync(path.dirname(mp), { recursive: true });
       fs.writeFileSync(mp, out, "utf8");
-      mergedRows.push([rel, res.conflicts ? "有冲突" : "自动合并", describe(rel)]);
+      mergedRows.push([rel, res.conflicts
+        ? (policy === "local" ? "按策略保留本机" : policy === "upstream" ? "按策略采用官方新版" : "有冲突")
+        : "自动合并", describe(rel)]);
       if (res.conflicts) {
-        conflicts.push({ file: rel, kind: "内容冲突", hint: res.count + " 处" });
-        fs.writeFileSync(path.join(conflictDir, rel.replace(/[\\/]/g, "_") + ".txt"), out, "utf8");
+        if (policy) {
+          resolved.push({ file: rel, policy, hint: res.count + " 处" });
+        } else {
+          conflicts.push({ file: rel, kind: "内容冲突", hint: res.count + " 处" });
+          fs.writeFileSync(path.join(conflictDir, rel.replace(/[\\/]/g, "_") + ".txt"), out, "utf8");
+        }
       }
     } else if (c.modified.includes(rel)) {
       mergedRows.push([rel, "采用官方新版", describe(rel)]);
@@ -429,6 +465,7 @@ function buildMerge(state, upstreamDir, upstreamVersion, tag) {
     "- 本机版本：**" + state.localVersion + "**",
     "- 合并预览：`" + path.relative(root, dir).replace(/\\/g, "/") + "/merged`",
     "- 冲突数量：**" + conflicts.length + "**" + (conflicts.length ? "（存在冲突，禁止自动应用，需人工处理）" : "（可安全应用）"),
+    "- 按策略自动解算：**" + resolved.length + "** 个非功能性文件冲突（详见第五节）",
     "",
     "## 一、官方版本的变更（v" + state.baseline.version + " → v" + upstreamVersion + "）",
     "",
@@ -448,13 +485,18 @@ function buildMerge(state, upstreamDir, upstreamVersion, tag) {
     "",
     conflicts.length ? table([["文件", "类型", "详情"], ...conflicts.map((x) => [x.file, x.kind, x.hint])]) : "_无冲突_",
     "",
-    preserved.length ? "## 五、保留项\n\n以下文件官方已删除或本机缺失，本工具未自动删除，请人工确认：\n\n" + preserved.map((x) => "- `" + x + "`").join("\n") + "\n" : "",
+    "## 五、按策略自动解算的冲突",
+    "",
+    resolved.length ? table([["文件", "策略", "详情"], ...resolved.map((x) => [x.file,
+      x.policy === "local" ? "保留本机版本" : "采用官方新版", x.hint])]) : "_无_",
+    "",
+    preserved.length ? "## 六、保留项\n\n以下文件官方已删除或本机缺失，本工具未自动删除，请人工确认：\n\n" + preserved.map((x) => "- `" + x + "`").join("\n") + "\n" : "",
     "应用方式：`node tools/local-sync.cjs sync --version " + upstreamVersion + " --apply`（仅在无冲突时允许）。",
     "",
   ].join("\n");
   fs.writeFileSync(path.join(dir, "upgrade-report.md"), md, "utf8");
 
-  return { dir, mergedDir, upstreamDir, conflicts, md, classify: c, officialRows };
+  return { dir, mergedDir, upstreamDir, conflicts, resolved, md, classify: c, officialRows };
 }
 
 // 同步随包发布的权威基线常量：安装版不包含 .local-sync/state.json，
@@ -564,7 +606,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a.startsWith("--")) {
       const key = a.slice(2);
-      if (["apply", "force", "quiet"].includes(key)) out[key] = true;
+      if (["apply", "force", "quiet", "json"].includes(key)) out[key] = true;
       else if (i + 1 < argv.length) { out[key] = argv[++i]; }
       else out[key] = true;
     } else out._.push(a);
@@ -628,24 +670,77 @@ async function cmdSync(args) {
 
   console.log("对比并合并本机定制...");
   const plan = buildMerge(state, upstreamDir, upstreamVersion, tag || ("v" + version));
-  console.log("升级报告：" + path.relative(root, path.join(plan.dir, "upgrade-report.md")).replace(/\\/g, "/"));
+  const report = path.relative(root, path.join(plan.dir, "upgrade-report.md")).replace(/\\/g, "/");
+  console.log("升级报告：" + report);
   console.log("官方变更文件：" + Math.max(0, plan.officialRows.length - 1));
   console.log("合并冲突：" + plan.conflicts.length);
+
+  const result = {
+    command: "sync", version: upstreamVersion, tag: tag || ("v" + version),
+    applied: false, conflicts: plan.conflicts.length,
+    resolvedConflicts: Array.isArray(plan.resolved) ? plan.resolved.length : 0, report,
+    officialChanges: Math.max(0, plan.officialRows.length - 1),
+    preview: path.relative(root, plan.dir).replace(/\\/g, "/"),
+    backup: "", baseline: "", baselineManifest: "", versionScript: "", localVersion: "",
+  };
+  const emitResult = () => { if (args.json) console.log(RESULT_PREFIX + JSON.stringify(result)); };
 
   if (args.apply) {
     if (plan.conflicts.length && !args.force) {
       console.error("存在冲突，已拒绝 --apply。请查看报告并手动处理后使用 rebase。");
+      emitResult();
+      process.exitCode = 1;
       return;
     }
     const applied = applyMerge(plan, state, upstreamVersion, tag || ("v" + version));
+    result.applied = true;
+    result.backup = path.relative(root, applied.backup).replace(/\\/g, "/");
+    result.baseline = upstreamVersion;
+    result.baselineManifest = applied.baselineManifest;
+    result.versionScript = applied.versionScript;
+    try { result.localVersion = readJson(path.join(root, "package.json")).version; } catch (_) {}
     console.log("已应用合并结果到 " + root);
-    console.log("自动备份：" + path.relative(root, applied.backup).replace(/\\/g, "/"));
+    console.log("自动备份：" + result.backup);
     console.log("版本脚本：" + applied.versionScript);
     console.log("随包基线常量：" + applied.baselineManifest);
     console.log("新基线：v" + upstreamVersion);
   } else {
     console.log("这是 dry-run，未修改项目文件。确认报告后加 --apply 应用。");
   }
+  emitResult();
+}
+
+// 从 applyMerge 生成的备份恢复项目文件与旧基线，供升级后校验失败时回退。
+function cmdRestore(args) {
+  if (!args.backup) throw new Error("restore 需要 --backup <目录>");
+  const backup = path.resolve(root, args.backup);
+  const rel = path.relative(backupsDir, backup);
+  if (!fs.existsSync(backup) || !fs.statSync(backup).isDirectory()) throw new Error("备份目录不存在");
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) throw new Error("备份目录不在受信任的 backups 目录内");
+
+  const files = listFiles(backup);
+  for (const f of files) copyFile(path.join(backup, f), path.join(root, f));
+
+  const state = requireState();
+  const last = state.history && state.history[state.history.length - 1];
+  const backupRel = path.relative(root, backup).replace(/\\/g, "/");
+  if (last && last.backup === backupRel) {
+    const previous = String(last.from || "");
+    if (/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(previous)) {
+      state.baseline = { ...state.baseline, version: previous, tag: "v" + previous,
+        path: ".local-sync/baseline-v" + previous };
+    }
+    state.history = state.history.slice(0, -1);
+  }
+  try { state.localVersion = readJson(path.join(root, "package.json")).version; } catch (_) {}
+  state.updatedAt = new Date().toISOString();
+  writeJson(stateFile, state);
+
+  const result = { command: "restore", ok: true, restored: files.length, backup: backupRel,
+    baseline: state.baseline.version, localVersion: state.localVersion };
+  console.log("已从备份恢复 " + files.length + " 个文件，基线回到 v" + state.baseline.version);
+  if (args.json) console.log(RESULT_PREFIX + JSON.stringify(result));
+  return result;
 }
 
 function cmdRebase(args) {
@@ -680,8 +775,9 @@ async function main() {
     case "init": cmdInit(args); break;
     case "sync": await cmdSync(args); break;
     case "rebase": cmdRebase(args); break;
+    case "restore": cmdRestore(args); break;
     default:
-      console.log("用法：node tools/local-sync.cjs <status|diff|check|init|sync|rebase> [options]");
+      console.log("用法：node tools/local-sync.cjs <status|diff|check|init|sync|rebase|restore> [options]");
   }
 }
 

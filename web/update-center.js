@@ -12,13 +12,17 @@
   const progressText = el("progress-text");
   const progressPercent = el("progress-percent");
   const notice = el("notice");
+  const baselineAction = el("baseline-action");
+  const btnBaseline = el("btn-baseline-upgrade");
+  const baselineHint = el("baseline-hint");
   let model = null;
   let busy = false;
 
-  function showNotice(text, isError) {
+  function showNotice(text, isError, done) {
     if (!text) { notice.classList.add("hidden"); return; }
     notice.textContent = text;
     notice.classList.toggle("error", !!isError);
+    notice.classList.toggle("done", !!done && !isError);
     notice.classList.remove("hidden");
   }
 
@@ -27,6 +31,8 @@
     headline.textContent = m.title;
     if (m.customUpdatable) {
       subhead.textContent = "点击带 ↻ 的版本号可自动下载并静默安装";
+    } else if (m.baselineUpgradable) {
+      subhead.textContent = "定制版已是最新；原版基础可三方合并升级";
     } else if (m.originalUpdatable) {
       subhead.textContent = "定制版已是最新；原版版本仅供查看说明";
     } else {
@@ -45,7 +51,9 @@
       if (row.unavailable) value.title = "网络版本查询失败，最新版本暂不可用";
       if (row.referenceOnly) {
         value.classList.add("reference");
-        value.title = "原版仅供查看说明，覆盖安装会丢失本地定制功能";
+        value.title = row.upgradeAvailable
+          ? "可用下方按钮升级本地原版基础（三方合并，保留定制功能）"
+          : "原版仅供查看说明，覆盖安装会丢失本地定制功能";
         const tag = document.createElement("span");
         tag.className = "ref-tag";
         tag.textContent = "仅供参考";
@@ -70,6 +78,13 @@
     } else {
       showNotice(noticeText, false);
     }
+
+    // 原版基础升级动作（三方合并），仅在源码工作区可用且官方确有新版时显示。
+    const action = (Array.isArray(m.actions) ? m.actions : []).find((a) => a.target === "baseline");
+    const showAction = !!(m.baselineUpgradable && action && action.enabled);
+    baselineAction.classList.toggle("hidden", !showAction);
+    btnBaseline.textContent = showAction ? (action.label || "升级原版基础") : "升级原版基础";
+    baselineHint.textContent = "下载官方新版源码做三方合并；升级前自动备份，升级后校验并保留全部定制功能";
   }
 
   async function refresh() {
@@ -89,6 +104,7 @@
     for (const node of versions.querySelectorAll(".value.clickable")) node.classList.toggle("busy", on);
     el("btn-original-notes").disabled = on;
     el("btn-custom-notes").disabled = on;
+    btnBaseline.disabled = on;
   }
 
   function onProgress(event) {
@@ -120,7 +136,30 @@
     }
   }
 
+  async function startBaselineUpgrade() {
+    if (busy || !model || !model.baselineUpgradable) return;
+    setBusy(true);
+    showNotice("正在准备升级原版基础…", false);
+    onProgress({ percent: 0, text: "准备中…" });
+    try {
+      const result = await api.upgradeBaseline();
+      if (result && result.error) throw new Error(result.error);
+      setBusy(false);
+      if (result && result.ok) {
+        // 合并完成后重新取模型：当前原版版本行会显示新的本地基线。
+        await refresh();
+        showNotice(result.message || "原版基础升级完成，定制功能完整保留。", false, true);
+      } else {
+        showNotice((result && result.message) || "原版基础升级未完成。", true);
+      }
+    } catch (error) {
+      setBusy(false);
+      showNotice(String(error && error.message || error), true);
+    }
+  }
+
   api.onProgress(onProgress);
+  btnBaseline.addEventListener("click", startBaselineUpgrade);
   el("btn-close").addEventListener("click", () => api.close());
   el("btn-dismiss").addEventListener("click", () => api.close());
   el("btn-original-notes").addEventListener("click", () => {

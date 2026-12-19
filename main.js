@@ -16,7 +16,8 @@ const { duetMoves } = require("./web/boss-dance.js");
 const { buildReleaseNotesDialog, urlForResponse } = require("./release-notes");
 const RELEASE_NOTES_CONFIG = require("./release-notes.json");
 const { buildUpdateCenterModel, parseTag, normalizeVersion } = require("./update-center");
-const { readBaseline: readUpstreamBaseline, resolveBaseline: resolveUpstreamBaseline } = require("./upstream-baseline");
+const { readBaseline: readUpstreamBaseline, resolveBaseline: resolveUpstreamBaseline, parseBaseline } = require("./upstream-baseline");
+const { syncArgs, parseSyncResult, verifyCustomFeatures, buildUpgradeResult } = require("./baseline-upgrade");
 const { latestReleaseApiURL, setupDownload, checksumFor, isTrustedSetupURL, downloadPaths } = require("./silent-installer");
 const { parseNoticeLine, noticeMessage, createNoticeGovernor } = require("./notice-monitor");
 const { buildMarqueeModel } = require("./notice-marquee");
@@ -794,6 +795,103 @@ async function fetchReleaseInfo(repository) {
   } finally { clearTimeout(timer); }
 }
 
+// ---------- 原版基础升级（官方基线三方合并） ----------
+
+// 探测是否具备源码工作区：只有同时存在合并工具与基线状态文件才能升级原版基础。
+// 安装版不含 tools/local-sync.cjs 与 .local-sync/state.json，会明确拒绝并提示。
+function detectBaselineEnvironment() {
+  const tool = path.join(__dirname, "tools", "local-sync.cjs");
+  const state = path.join(__dirname, ".local-sync", "state.json");
+  const hasLocalSync = fs.existsSync(tool);
+  const hasState = fs.existsSync(state);
+  let baselineSource = "manifest";
+  if (hasState) {
+    try { if (parseBaseline(fs.readFileSync(state, "utf8"))) baselineSource = "state"; } catch (_) {}
+  }
+  return { hasLocalSync, hasState, baselineSource };
+}
+
+// 用 Electron 内置 Node 运行时执行 tools/local-sync.cjs，stdout 末尾的结构化结果由调用方解析。
+function runLocalSync(args, emit) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.join(__dirname, "tools", "local-sync.cjs"), ...args], {
+      cwd: __dirname, windowsHide: true,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "", err = "";
+    child.stdout.on("data", (chunk) => {
+      out += chunk;
+      const text = String(chunk);
+      if (text.includes("正在下载官方源码包")) emit(12, "正在下载官方新版源码…");
+      else if (text.includes("解压官方源码")) emit(28, "正在解压官方源码…");
+      else if (text.includes("对比并合并本机定制")) emit(38, "正在三方合并本机定制…");
+      else if (text.includes("已应用合并结果")) emit(72, "正在写入合并结果…");
+    });
+    child.stderr.on("data", (chunk) => { err += chunk; });
+    child.once("error", reject);
+    child.once("close", (code) => resolve({ code, stdout: out, stderr: err }));
+  });
+}
+
+// 合并后校验定制功能指纹的文件清单（刻意不含 upgrade-verify.js 本身，它含全部指纹常量）。
+const FEATURE_SOURCE_FILES = Object.freeze([
+  "main.js", "update-center.js", "web/index.html", "web/ui.js", "notice-settings.js", "wechat-notify.js",
+]);
+function readFeatureContents() {
+  return FEATURE_SOURCE_FILES.map((rel) => {
+    try { return fs.readFileSync(path.join(__dirname, rel), "utf8"); } catch (_) { return ""; }
+  });
+}
+
+async function upgradeBaselineFromUpdateCenter() {
+  if (updateCenterBusy) return { error: "正在更新中" };
+  if (!updateCenterModel) return { error: "请先检查更新" };
+  const upgrade = updateCenterModel.baselineUpgrade;
+  if (!updateCenterModel.baselineUpgradable || !upgrade || !upgrade.eligible) {
+    return { error: (upgrade && upgrade.reason) || "当前不能升级原版基础" };
+  }
+  // 目标版本只取自模型（网络查询 + 严格版本校验），不接受渲染层传入任意值。
+  const version = upgrade.version;
+  const env = detectBaselineEnvironment();
+  if (!env.hasLocalSync || !env.hasState) return { error: "缺少本地源码工作区与基线快照，请在源码版执行" };
+  updateCenterBusy = true;
+  const emit = (percent, text) => {
+    if (!updateCenterWindow || updateCenterWindow.isDestroyed()) return;
+    updateCenterWindow.webContents.send("update-center:progress", { percent, text });
+  };
+  try {
+    emit(5, "正在准备升级原版基础…");
+    const dry = await runLocalSync(syncArgs(version, false), emit);
+    const preview = parseSyncResult(dry.stdout);
+    if (!preview) throw new Error("合并预览失败：" + (dry.stderr || dry.stdout).trim().slice(-300));
+    emit(50, "正在检查合并冲突…");
+    if (preview.conflicts > 0) {
+      return { ok: false, message: `检测到 ${preview.conflicts} 处核心代码冲突，已停止升级；本地文件未改动。报告：${preview.report}` };
+    }
+    emit(58, "正在应用三方合并并自动备份…");
+    const applied = await runLocalSync(syncArgs(version, true), emit);
+    const result = parseSyncResult(applied.stdout);
+    if (!result || !result.applied) throw new Error("合并应用失败：" + (applied.stderr || applied.stdout).trim().slice(-300));
+    emit(88, "正在校验定制功能完整性…");
+    const verified = verifyCustomFeatures(readFeatureContents());
+    if (!verified.ok) {
+      emit(93, "校验未通过，正在从备份回退…");
+      await runLocalSync(["restore", "--backup", result.backup, "--json"], emit);
+      return buildUpgradeResult({ version, baseline: upgrade.baseline, backup: result.backup,
+        report: result.report, verified, conflicts: preview.conflicts });
+    }
+    emit(100, "原版基础升级完成");
+    // 重新构造模型：当前原版版本行显示新的本地基线，升级按钮随条件消失。
+    updateCenterModel = await buildUpdateCenterVersions();
+    return buildUpgradeResult({ version, baseline: upgrade.baseline, backup: result.backup,
+      report: result.report, verified, conflicts: preview.conflicts });
+  } catch (error) {
+    logWallpaperError(error);
+    return { error: error.message || "原版基础升级失败" };
+  } finally { updateCenterBusy = false; }
+}
+
 async function buildUpdateCenterVersions() {
   const customVersion = normalizeVersion(require("./package.json").version);
   // 官方基线与定制版号是两条独立版本线：读不到 state.json 时必须回退到随包
@@ -815,6 +913,7 @@ async function buildUpdateCenterVersions() {
     config: RELEASE_NOTES_CONFIG,
     customRelease: custom,
     originalRelease: original,
+    baselineEnvironment: detectBaselineEnvironment(),
   });
   // 网络查询失败已在 fetchReleaseInfo 的 Promise.allSettled 中降级为空版本，
   // 模型据此标记「—/不可用」并生成 warnings；此处不再重复构造，避免两处口径不一致。
@@ -942,7 +1041,7 @@ function openUpdateCenter() {
     return;
   }
   updateCenterWindow = new BrowserWindow({
-    width: 500, height: 410, resizable: false, minimizable: false, maximizable: false,
+    width: 500, height: 470, resizable: false, minimizable: false, maximizable: false,
     // 隐藏系统标题栏：页面 .head 已自绘标题区（logo + 标题 + 关闭按钮），
     // 去掉系统白条后与圆角卡片风格统一；关闭仍可用自绘的 × 与「关闭」按钮。
     frame: false, autoHideMenuBar: true, center: true, backgroundColor: "#fbf8f0",
@@ -1691,6 +1790,8 @@ ipcMain.handle("update-center:versions", async () => {
   }
 });
 ipcMain.handle("update-center:install", (_event, target) => installFromUpdateCenter(target));
+// 原版基础升级走三方合并，与「安装原版 Setup.exe 覆盖」是不同入口，不会启用原版覆盖安装。
+ipcMain.handle("update-center:upgrade-baseline", () => upgradeBaselineFromUpdateCenter());
 ipcMain.handle("update-center:notes", (_event, url) => {
   const allowed = [RELEASE_NOTES_CONFIG.original.repository, RELEASE_NOTES_CONFIG.custom.repository];
   if (!allowed.some((repo) => String(url || "").startsWith(`${repo}/releases/`))) return false;

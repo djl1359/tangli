@@ -100,6 +100,18 @@ body {
   background: #fff6e8; color: var(--warn); border: 1px solid rgba(181, 114, 42, 0.2);
 }
 .notice.error { background: #fdeeee; color: #a53c3c; border-color: rgba(165, 60, 60, 0.2); }
+.notice.done { background: var(--teal-soft); color: var(--teal); border-color: rgba(30, 78, 70, 0.2); }
+
+/* 原版基础升级（三方合并）动作区：与「安装原版覆盖」严格区分 */
+.baseline-action { margin: 8px 16px 0; display: flex; align-items: center; gap: 10px; }
+.btn.upgrade {
+  flex: 0 0 auto; padding: 8px 14px; border-color: var(--accent);
+  background: linear-gradient(135deg, var(--accent), var(--teal)); color: #fff;
+  box-shadow: 0 5px 14px rgba(30, 78, 70, 0.18);
+}
+.btn.upgrade:hover { background: linear-gradient(135deg, #35a08c, #17453d); }
+.btn.upgrade:disabled { opacity: .55; cursor: default; box-shadow: none; }
+.action-hint { flex: 1 1 auto; margin: 0; font-size: 10.5px; line-height: 1.35; color: var(--muted); }
 
 .foot {
   display: flex; gap: 8px; padding: 10px 16px 12px;
