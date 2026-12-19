@@ -145,6 +145,24 @@ test("buildUpdateCenterModel 缺少当前版本时抛错", () => {
   assert.throws(() => uc.buildUpdateCenterModel({ customVersion: "" }), /缺少定制版当前版本号/);
 });
 
+test("latestReleaseApiURL 由白名单仓库重建带 /repos 的 API 地址", () => {
+  assert.equal(installer.latestReleaseApiURL("https://github.com/djl1359/tangli"),
+    "https://api.github.com/repos/djl1359/tangli/releases/latest");
+  assert.equal(installer.latestReleaseApiURL("https://github.com/devin2255/tangli/"),
+    "https://api.github.com/repos/devin2255/tangli/releases/latest");
+  // 不能把 github.com 直接替换成 api.github.com，那样会缺少 /repos 而 404。
+  for (const url of [installer.latestReleaseApiURL("https://github.com/djl1359/tangli"),
+    installer.latestReleaseApiURL("https://github.com/devin2255/tangli")]) {
+    assert.match(url, /^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+\/releases\/latest$/);
+  }
+  assert.equal(installer.latestReleaseApiURL("https://evil.com/repo"), "");
+  assert.equal(installer.latestReleaseApiURL("https://github.com/evil/repo"), "");
+  assert.equal(installer.latestReleaseApiURL("https://github.com/djl1359/tangli/../evil"), "");
+  assert.equal(installer.latestReleaseApiURL(""), "");
+  // 注入自定义白名单时仍能正确构造，且不越过白名单。
+  assert.equal(installer.latestReleaseApiURL("https://github.com/djl1359/tangli", ["https://github.com/devin2255/tangli"]), "");
+});
+
 test("setupDownload 仅接受受信任仓库与严格版本号", () => {
   const plan = installer.setupDownload("https://github.com/djl1359/tangli/", "v1.4.13", "custom");
   assert.equal(plan.version, "1.4.13");

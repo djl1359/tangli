@@ -17,7 +17,7 @@ const { buildReleaseNotesDialog, urlForResponse } = require("./release-notes");
 const RELEASE_NOTES_CONFIG = require("./release-notes.json");
 const { buildUpdateCenterModel, parseTag, normalizeVersion } = require("./update-center");
 const { readBaseline: readUpstreamBaseline, resolveBaseline: resolveUpstreamBaseline } = require("./upstream-baseline");
-const { setupDownload, checksumFor, isTrustedSetupURL, downloadPaths } = require("./silent-installer");
+const { latestReleaseApiURL, setupDownload, checksumFor, isTrustedSetupURL, downloadPaths } = require("./silent-installer");
 const { parseNoticeLine, noticeMessage, createNoticeGovernor } = require("./notice-monitor");
 const { buildMarqueeModel } = require("./notice-marquee");
 const { normalizeSettings: normalizeNoticeSettings, isSourceEnabled, marqueeConfig, publicSettings: publicNoticeSettings } = require("./notice-settings");
@@ -777,13 +777,13 @@ async function showInstalledUpdateNotes(upToDate = false) {
 
 // GitHub Releases API 返回体限流与超时，避免异常响应阻塞窗口。
 async function fetchReleaseInfo(repository) {
-  const base = TRUSTED_REPOSITORIES.find((repo) => repository === repo || repository === `${repo}/`);
-  if (!base) throw new Error("不受信任的更新仓库");
+  // 与下载链路共用同一份仓库白名单（silent-installer.js），并补上 /repos 前缀。
+  const apiURL = latestReleaseApiURL(repository);
+  if (!apiURL) throw new Error("不受信任的更新仓库");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   if (timer.unref) timer.unref();
   try {
-    const apiURL = base.replace("https://github.com", "https://api.github.com") + "/releases/latest";
     const response = await net.fetch(apiURL, { headers: { "User-Agent": "Tangli-UpdateCenter", Accept: "application/vnd.github+json" },
       cache: "no-store", signal: controller.signal });
     if (!response.ok) throw new Error(`版本查询失败（HTTP ${response.status}）`);

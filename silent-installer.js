@@ -27,6 +27,16 @@ function trustedRepository(value, allowed = TRUSTED_REPOSITORIES) {
   return allowed.includes(base) ? base : "";
 }
 
+// GitHub REST API 的 Release 路径是 /repos/{owner}/{repo}/releases/latest。
+// 直接把 https://github.com 替换成 https://api.github.com 会得到 404，
+// 因此这里从白名单仓库重建，绝不拼接任意输入。
+function latestReleaseApiURL(repository, allowed = TRUSTED_REPOSITORIES) {
+  const repo = trustedRepository(repository, allowed);
+  const match = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(repo);
+  if (!match) return "";
+  return `https://api.github.com/repos/${match[1]}/${match[2]}/releases/latest`;
+}
+
 // 由已校验的版本号与仓库重建 Setup.exe 下载地址；不信任传入的完整 URL。
 function setupDownload(repository, version, flavor = "custom") {
   const repo = trustedRepository(repository);
@@ -90,6 +100,7 @@ module.exports = {
   normalizeVersion,
   strictVersion,
   trustedRepository,
+  latestReleaseApiURL,
   setupDownload,
   checksumFor,
   isTrustedSetupURL,
