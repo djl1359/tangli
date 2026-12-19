@@ -99,113 +99,141 @@
       <button class="x" type="button" data-close="overlay-fish" aria-label="关闭">×</button>
       <div class="eyebrow">POND LIFE</div>
       <h2 id="fish-title">池塘设置</h2>
+      <div class="fish-tabs" role="tablist" aria-label="池塘设置分类">
+        <button class="fish-tab active" type="button" role="tab" aria-selected="true" data-fish-tab="pond">鱼群与 Pond</button>
+        <button class="fish-tab" type="button" role="tab" aria-selected="false" data-fish-tab="look">外观</button>
+        <button class="fish-tab" type="button" role="tab" aria-selected="false" data-fish-tab="notice">消息提醒</button>
+      </div>
       <div class="fish-settings-body">
-        <section class="fish-col fish-col-a" aria-labelledby="fish-count-heading">
-          <div class="fish-size-setting">
-            <label for="fish-size"><strong>默认鱼群大小</strong></label>
-            <div class="fish-size-control">
-              <button id="fish-size-down" type="button" aria-label="缩小默认鱼群">−</button>
-              <input id="fish-size" type="range" />
-              <button id="fish-size-up" type="button" aria-label="放大默认鱼群">+</button>
-              <output id="fish-size-value" for="fish-size">100%</output>
+        <section class="fish-pane active" data-fish-pane="pond" role="tabpanel">
+          <div class="fish-pane-grid">
+            <div class="fish-col fish-col-a">
+              <div class="fish-size-setting">
+                <label for="fish-size"><strong>默认鱼群大小</strong></label>
+                <div class="fish-size-control">
+                  <button id="fish-size-down" type="button" aria-label="缩小默认鱼群">−</button>
+                  <input id="fish-size" type="range" />
+                  <button id="fish-size-up" type="button" aria-label="放大默认鱼群">+</button>
+                  <output id="fish-size-value" for="fish-size">100%</output>
+                </div>
+              </div>
+              <p class="sub">大小和数量应用于普通鱼，保存后立即生效，下次打开也会记住。</p>
+              <h3 id="fish-count-heading">鱼群数量</h3>
+              <div id="fish-counts" class="fish-counts"></div>
+            </div>
+            <div class="fish-col fish-col-b">
+              <div class="friend-settings">
+                <label class="pond-character-setting"><input id="boss-visible" type="checkbox" /> <span><strong>第一位好兄弟</strong><small>音乐响起时下水表演</small></span></label>
+                <label class="pond-character-setting"><input id="friend-visible" type="checkbox" /> <span><strong>第二位好兄弟</strong><small>与第一位一起表演</small></span></label>
+              </div>
+              <div class="outfit-settings">
+                <fieldset class="outfit-setting"><legend>第一位好兄弟的服装</legend><div>
+                  <label><input type="radio" name="boss-outfit" value="classic" /> 背心裤衩</label>
+                  <label><input type="radio" name="boss-outfit" value="floral" /> 东北大花袄＋裤衩</label>
+                </div><small id="outfit-status" role="status" aria-live="polite"></small></fieldset>
+                <fieldset class="outfit-setting"><legend>第二位好兄弟的形象</legend><div>
+                  <label><input type="radio" name="friend-outfit" value="classic" /> 黑背心裤衩</label>
+                  <label><input type="radio" name="friend-outfit" value="floral" /> 东北大花袄＋裤衩</label>
+                  <label><input type="radio" name="friend-outfit" value="beauty" /> 美女形象</label>
+                </div><small id="friend-outfit-status" role="status" aria-live="polite"></small></fieldset>
+                <fieldset class="outfit-setting" id="beauty-style-setting"><legend>美女形象外观</legend><div>
+                  <label><input type="radio" name="beauty-style" value="fish" /> 鱼人外观</label>
+                  <label><input type="radio" name="beauty-style" value="swim" /> 泳装外观</label>
+                  <label><input type="radio" name="beauty-style" value="casual" /> 休闲外观</label>
+                </div><small id="beauty-style-status" role="status" aria-live="polite"></small></fieldset>
+              </div>
+              <label class="pond-character-setting"><input id="music-rhythm" type="checkbox" /> <span><strong>音乐节奏跟随</strong><small>开启后随系统音乐表演，音频仅在本地分析</small></span></label>
+              <label class="pond-character-setting"><input id="fish-info" type="checkbox" /> <span><strong>悬停显示鱼信息</strong><small>鼠标移到鱼身上时显示名字和品种</small></span></label>
+              <label class="performance-setting" for="performance-mode"><span><strong>画面性能</strong><small>自动根据运行情况调整，保留所有鱼和互动</small></span>
+                <select id="performance-mode"><option value="auto">自动（推荐）</option><option value="quality">画质优先</option><option value="smooth">流畅优先</option></select>
+              </label>
             </div>
           </div>
-          <p class="sub">大小和数量应用于普通鱼，保存后立即生效，下次打开也会记住。</p>
-          <h3 id="fish-count-heading">鱼群数量</h3>
-          <div id="fish-counts" class="fish-counts"></div>
-          <fieldset class="journal-skin-setting"><legend>池畔小记外观</legend>
-            <div class="journal-skin-row"><span class="journal-skin-label">面板颜色</span>
-              <div class="journal-skin-swatches" id="journal-skin-swatches"></div>
-              <label class="journal-skin-custom" title="自定义颜色"><input id="journal-skin-color" type="color" aria-label="自定义池畔小记颜色" /></label>
-            </div>
-            <div class="journal-skin-row"><label class="journal-skin-label" for="journal-skin-opacity">面板不透明度</label>
-              <input id="journal-skin-opacity" type="range" min="0" max="100" step="1" />
-              <output id="journal-skin-opacity-value" for="journal-skin-opacity">81%</output>
-            </div>
-            <div class="journal-skin-row journal-skin-actions">
-              <button id="journal-skin-reset" type="button">恢复默认</button>
-              <span id="journal-skin-status" role="status" aria-live="polite"></span>
-            </div>
-            <small>数值越小越透明，设置会立即生效并记住。</small>
-          </fieldset>
           <section class="version-info" aria-label="版本信息">
             <div class="version-row"><span>官方原版</span><strong id="version-upstream">—</strong></div>
             <div class="version-row"><span>本机定制版</span><strong id="version-local">—</strong></div>
           </section>
         </section>
-        <div class="fish-options fish-col fish-col-b">
-          <div class="friend-settings">
-            <label class="pond-character-setting"><input id="boss-visible" type="checkbox" /> <span><strong>第一位好兄弟</strong><small>音乐响起时下水表演</small></span></label>
-            <label class="pond-character-setting"><input id="friend-visible" type="checkbox" /> <span><strong>第二位好兄弟</strong><small>与第一位一起表演</small></span></label>
-          </div>
-          <div class="outfit-settings">
-            <fieldset class="outfit-setting"><legend>第一位好兄弟的服装</legend><div>
-              <label><input type="radio" name="boss-outfit" value="classic" /> 背心裤衩</label>
-              <label><input type="radio" name="boss-outfit" value="floral" /> 东北大花袄＋裤衩</label>
-            </div><small id="outfit-status" role="status" aria-live="polite"></small></fieldset>
-            <fieldset class="outfit-setting"><legend>第二位好兄弟的形象</legend><div>
-              <label><input type="radio" name="friend-outfit" value="classic" /> 黑背心裤衩</label>
-              <label><input type="radio" name="friend-outfit" value="floral" /> 东北大花袄＋裤衩</label>
-              <label><input type="radio" name="friend-outfit" value="beauty" /> 美女形象</label>
-            </div><small id="friend-outfit-status" role="status" aria-live="polite"></small></fieldset>
-            <fieldset class="outfit-setting" id="beauty-style-setting"><legend>美女形象外观</legend><div>
-              <label><input type="radio" name="beauty-style" value="fish" /> 鱼人外观</label>
-              <label><input type="radio" name="beauty-style" value="swim" /> 泳装外观</label>
-              <label><input type="radio" name="beauty-style" value="casual" /> 休闲外观</label>
-            </div><small id="beauty-style-status" role="status" aria-live="polite"></small></fieldset>
-          </div>
-          <label class="pond-character-setting"><input id="music-rhythm" type="checkbox" /> <span><strong>音乐节奏跟随</strong><small>开启后随系统音乐表演，音频仅在本地分析</small></span></label>
-          <label class="pond-character-setting"><input id="fish-info" type="checkbox" /> <span><strong>悬停显示鱼信息</strong><small>鼠标移到鱼身上时显示名字和品种</small></span></label>
-          <label class="performance-setting" for="performance-mode"><span><strong>画面性能</strong><small>自动根据运行情况调整，保留所有鱼和互动</small></span>
-            <select id="performance-mode"><option value="auto">自动（推荐）</option><option value="quality">画质优先</option><option value="smooth">流畅优先</option></select>
-          </label>
-          <fieldset class="journal-skin-setting"><legend>水底时钟</legend>
-            <div class="journal-skin-row"><span class="journal-skin-label">数字颜色</span>
-              <div class="journal-skin-swatches" id="clock-skin-swatches"></div>
-              <label class="journal-skin-custom" title="自定义颜色"><input id="clock-skin-color" type="color" aria-label="自定义水底时钟颜色" /></label>
-            </div>
-            <div class="journal-skin-row"><label class="journal-skin-label" for="clock-skin-opacity">数字亮度</label>
-              <input id="clock-skin-opacity" type="range" min="0" max="100" step="1" />
-              <output id="clock-skin-opacity-value" for="clock-skin-opacity">85%</output>
-            </div>
-            <div class="journal-skin-row"><label class="journal-skin-label" for="clock-skin-size">数字长度</label>
-              <input id="clock-skin-size" type="range" min="60" max="180" step="5" />
-              <output id="clock-skin-size-value" for="clock-skin-size">100%</output>
-            </div>
-            <div class="journal-skin-row"><label class="journal-skin-label" for="clock-skin-font">时间字体</label>
-              <select id="clock-skin-font" aria-label="水底时钟时间字体"></select>
-            </div>
-            <div class="journal-skin-row journal-skin-actions">
-              <button id="clock-skin-reset" type="button">恢复默认</button>
-              <span id="clock-skin-status" role="status" aria-live="polite"></span>
-            </div>
-            <small>池畔小记隐藏时在水底显示；颜色、亮度、数字长度与字体立即生效并记住。</small>
-          </fieldset>
-          <fieldset class="notice-setting"><legend>消息走马灯提醒</legend>
-            <label class="pond-character-setting"><input id="notice-enabled" type="checkbox" /> <span><strong>启用消息提醒</strong><small>新消息时在桌面第二行以走马灯滚动提示</small></span></label>
-            <div id="notice-types" class="notice-types">
-              <span class="journal-skin-label">提醒消息</span>
-              <div class="notice-type-list">
-                <label><input id="notice-type-wechat" type="checkbox" data-notice-source="wechat" /> 微信</label>
-                <label><input id="notice-type-qq" type="checkbox" data-notice-source="qq" /> QQ</label>
-                <label><input id="notice-type-system" type="checkbox" data-notice-source="system" /> 系统通知</label>
-                <label><input id="notice-type-desktop" type="checkbox" data-notice-source="desktop" /> 桌面操作</label>
+
+        <section class="fish-pane" data-fish-pane="look" role="tabpanel" hidden>
+          <div class="fish-pane-grid">
+            <fieldset class="journal-skin-setting"><legend>池畔小记外观</legend>
+              <div class="journal-skin-row"><span class="journal-skin-label">面板颜色</span>
+                <div class="journal-skin-swatches" id="journal-skin-swatches"></div>
+                <label class="journal-skin-custom" title="自定义颜色"><input id="journal-skin-color" type="color" aria-label="自定义池畔小记颜色" /></label>
               </div>
-            </div>
-            <div class="journal-skin-row"><label class="journal-skin-label" for="notice-speed">滚动速度</label>
-              <select id="notice-speed"><option value="slow">慢</option><option value="normal">正常</option><option value="fast">快</option></select>
-            </div>
-            <div class="journal-skin-row"><label class="journal-skin-label" for="notice-repeats">滚动次数</label>
-              <input id="notice-repeats" type="range" min="1" max="10" step="1" />
-              <output id="notice-repeats-value" for="notice-repeats">5 次</output>
-            </div>
-            <div class="journal-skin-row journal-skin-actions">
-              <button id="notice-preview" type="button">试播一次</button>
-              <span id="notice-status" role="status" aria-live="polite"></span>
-            </div>
-            <small>仅显示来源与短提示，不展示消息正文；设置立即生效并记住。</small>
-          </fieldset>
-        </div>
+              <div class="journal-skin-row"><label class="journal-skin-label" for="journal-skin-opacity">面板不透明度</label>
+                <input id="journal-skin-opacity" type="range" min="0" max="100" step="1" />
+                <output id="journal-skin-opacity-value" for="journal-skin-opacity">81%</output>
+              </div>
+              <div class="journal-skin-row journal-skin-actions">
+                <button id="journal-skin-reset" type="button">恢复默认</button>
+                <span id="journal-skin-status" role="status" aria-live="polite"></span>
+              </div>
+              <small>数值越小越透明，设置会立即生效并记住。</small>
+            </fieldset>
+            <fieldset class="journal-skin-setting"><legend>水底时钟</legend>
+              <div class="journal-skin-row"><span class="journal-skin-label">数字颜色</span>
+                <div class="journal-skin-swatches" id="clock-skin-swatches"></div>
+                <label class="journal-skin-custom" title="自定义颜色"><input id="clock-skin-color" type="color" aria-label="自定义水底时钟颜色" /></label>
+              </div>
+              <div class="journal-skin-row"><label class="journal-skin-label" for="clock-skin-opacity">数字亮度</label>
+                <input id="clock-skin-opacity" type="range" min="0" max="100" step="1" />
+                <output id="clock-skin-opacity-value" for="clock-skin-opacity">85%</output>
+              </div>
+              <div class="journal-skin-row"><label class="journal-skin-label" for="clock-skin-size">数字长度</label>
+                <input id="clock-skin-size" type="range" min="60" max="180" step="5" />
+                <output id="clock-skin-size-value" for="clock-skin-size">100%</output>
+              </div>
+              <div class="journal-skin-row"><label class="journal-skin-label" for="clock-skin-font">时间字体</label>
+                <select id="clock-skin-font" aria-label="水底时钟时间字体"></select>
+              </div>
+              <div class="journal-skin-row journal-skin-actions">
+                <button id="clock-skin-reset" type="button">恢复默认</button>
+                <span id="clock-skin-status" role="status" aria-live="polite"></span>
+              </div>
+              <small>池畔小记隐藏时在水底显示；颜色、亮度、数字长度与字体立即生效并记住。</small>
+            </fieldset>
+          </div>
+        </section>
+
+        <section class="fish-pane" data-fish-pane="notice" role="tabpanel" hidden>
+          <div class="fish-pane-grid">
+            <fieldset class="notice-setting"><legend>消息走马灯提醒</legend>
+              <label class="pond-character-setting"><input id="notice-enabled" type="checkbox" /> <span><strong>启用消息提醒</strong><small>新消息时在桌面第二行以走马灯滚动提示</small></span></label>
+              <div id="notice-types" class="notice-types">
+                <span class="journal-skin-label">提醒消息</span>
+                <div class="notice-type-list">
+                  <label><input id="notice-type-wechat" type="checkbox" data-notice-source="wechat" /> 微信</label>
+                  <label><input id="notice-type-qq" type="checkbox" data-notice-source="qq" /> QQ</label>
+                  <label><input id="notice-type-system" type="checkbox" data-notice-source="system" /> 系统通知</label>
+                  <label><input id="notice-type-desktop" type="checkbox" data-notice-source="desktop" /> 桌面操作</label>
+                </div>
+              </div>
+              <div class="journal-skin-row"><label class="journal-skin-label" for="notice-speed">滚动速度</label>
+                <select id="notice-speed"><option value="slow">慢</option><option value="normal">正常</option><option value="fast">快</option></select>
+              </div>
+              <div class="journal-skin-row"><label class="journal-skin-label" for="notice-repeats">滚动次数</label>
+                <input id="notice-repeats" type="range" min="1" max="10" step="1" />
+                <output id="notice-repeats-value" for="notice-repeats">5 次</output>
+              </div>
+              <div class="journal-skin-row journal-skin-actions">
+                <button id="notice-preview" type="button">试播一次</button>
+                <span id="notice-status" role="status" aria-live="polite"></span>
+              </div>
+              <small>仅显示来源与短提示，不展示消息正文；设置立即生效并记住。</small>
+            </fieldset>
+            <fieldset class="notice-setting"><legend>微信消息检测</legend>
+              <label class="pond-character-setting"><input id="wechat-enabled" type="checkbox" /> <span><strong>微信有新消息时提醒</strong><small>检测任务栏图标闪烁，不读取聊天内容</small></span></label>
+              <label class="pond-character-setting"><input id="wechat-detail" type="checkbox" /> <span><strong>显示联系人和未读数</strong><small class="wechat-risk">实验功能：需临时启用微信无障碍接口，可能随微信更新失效、影响其稳定性；不使用可关闭</small></span></label>
+              <div class="journal-skin-row journal-skin-actions">
+                <button id="wechat-preview" type="button">试播一次</button>
+                <span id="wechat-status" role="status" aria-live="polite"></span>
+              </div>
+              <small>微信 4.x 的消息不进入系统通知中心，需通过任务栏闪烁识别；仅提示来源，不上传任何消息。</small>
+            </fieldset>
+          </div>
+        </section>
       </div>
       <div class="fish-settings-footer">
         <p id="fish-count-status" class="fish-count-status" role="status" aria-live="polite"></p>

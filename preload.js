@@ -83,6 +83,13 @@ contextBridge.exposeInMainWorld("noticeSettings", {
   preview: () => ipcRenderer.invoke("notice:settings:preview"),
 });
 
+contextBridge.exposeInMainWorld("wechatSettings", {
+  get: () => ipcRenderer.invoke("wechat:settings:get"),
+  set: (value) => ipcRenderer.invoke("wechat:settings:set", value),
+  preview: () => ipcRenderer.invoke("wechat:settings:preview"),
+  onChange: (cb) => ipcRenderer.on("wallpaper:wechat-settings", (_event, value) => cb(value)),
+});
+
 contextBridge.exposeInMainWorld("appUpdates", {
   check: () => ipcRenderer.invoke("update:check"),
   openCenter: () => ipcRenderer.invoke("update-center:open"),

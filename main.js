@@ -20,6 +20,8 @@ const { setupDownload, checksumFor, isTrustedSetupURL, downloadPaths } = require
 const { parseNoticeLine, noticeMessage, createNoticeGovernor } = require("./notice-monitor");
 const { buildMarqueeModel } = require("./notice-marquee");
 const { normalizeSettings: normalizeNoticeSettings, isSourceEnabled, marqueeConfig, publicSettings: publicNoticeSettings } = require("./notice-settings");
+const { parseWatchLine, diffSummaries, wechatMessage, createFlashGovernor } = require("./wechat-notify");
+const { normalizeSettings: normalizeWechatSettings, publicSettings: publicWechatSettings } = require("./wechat-settings");
 
 app.setName("塘里");
 const testUserData = process.env.TANGLI_TEST_MODE === "1" && process.env.TANGLI_TEST_USER_DATA;
@@ -41,6 +43,13 @@ let musicRetry = null;
 let noticeWatcher = null;
 let noticeRetry = null;
 let noticeEnabled = true;
+let wechatWatcher = null;
+let wechatRetry = null;
+let wechatSummarySnapshot = [];
+let wechatUiaBusy = false;
+const wechatFlashGovernor = createFlashGovernor();
+const wechatSettingsPath = path.join(app.getPath("userData"), "wechat-settings.json");
+let wechatSettings = loadWechatSettings();
 const noticeSettingsPath = path.join(app.getPath("userData"), "notice-settings.json");
 let noticeSettings = loadNoticeSettings();
 const noticeGovernor = createNoticeGovernor();
@@ -292,6 +301,104 @@ function psExe() {
   return path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 }
 
+// ---- WeChat reminders: layer A (taskbar flash) + layer B (UIA summary, optional) ----
+function wechatEnabled() {
+  return !!wechatSettings.enabled && isSourceEnabled(noticeSettings, "wechat");
+}
+
+function syncWechatWatcher() {
+  if (applicationQuitting || !wechatEnabled() || process.platform !== "win32") {
+    stopWechatWatcher();
+    return;
+  }
+  startWechatWatcher();
+}
+
+function startWechatWatcher() {
+  if (applicationQuitting || !wechatEnabled() || wechatWatcher || wechatRetry || process.platform !== "win32") return;
+  const script = path.join(__dirname, "wechat-watch.ps1");
+  if (!fs.existsSync(script)) return;
+  const proc = spawn(psExe(), ["-NoProfile", "-NonInteractive", "-File", script],
+    { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+  wechatWatcher = proc;
+  let buffer = "";
+  proc.stdout.setEncoding("utf8");
+  proc.stdout.on("data", (chunk) => {
+    if (wechatWatcher !== proc) return;
+    buffer += chunk;
+    let index;
+    while ((index = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, index).trim(); buffer = buffer.slice(index + 1);
+      const event = parseWatchLine(line);
+      if (!event || event.channel !== "flash") continue;
+      if (!wechatFlashGovernor.accept(event, Date.now())) continue;
+      onWechatFlash(event);
+    }
+  });
+  proc.on("error", () => {});
+  proc.on("close", () => {
+    if (wechatWatcher !== proc) return;
+    wechatWatcher = null;
+    if (!applicationQuitting && wechatEnabled()) {
+      wechatRetry = setTimeout(() => { wechatRetry = null; startWechatWatcher(); }, 20000);
+    }
+  });
+}
+
+function stopWechatWatcher() {
+  if (wechatRetry) { clearTimeout(wechatRetry); wechatRetry = null; }
+  const proc = wechatWatcher;
+  wechatWatcher = null;
+  if (proc) { try { proc.kill(); } catch (_) { /* Already stopped. */ } }
+}
+
+// Layer B: on each confirmed flash, run the one-shot UIA reader and diff the snapshot.
+function onWechatFlash(event) {
+  if (!wechatEnabled()) return;
+  if (!wechatSettings.detail || wechatUiaBusy) {
+    publishNoticeMarquee("微信有新消息", "wechat");
+    return;
+  }
+  readWechatSummary();
+}
+
+function readWechatSummary() {
+  if (wechatUiaBusy) return;
+  const script = path.join(__dirname, "wechat-uia.ps1");
+  if (!fs.existsSync(script)) { publishNoticeMarquee("微信有新消息", "wechat"); return; }
+  wechatUiaBusy = true;
+  const proc = spawn(psExe(), ["-NoProfile", "-NonInteractive", "-File", script, "-MaxRows", "20"],
+    { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+  let buffer = "";
+  const rows = [];
+  let settled = false;
+  const finish = (fallback) => {
+    if (settled) return;
+    settled = true;
+    wechatUiaBusy = false;
+    const changed = diffSummaries(wechatSummarySnapshot, rows);
+    if (changed.length) {
+      wechatSummarySnapshot = rows;
+      publishNoticeMarquee(wechatMessage(changed, { detail: true }), "wechat");
+    } else if (fallback) {
+      publishNoticeMarquee("微信有新消息", "wechat");
+    }
+  };
+  proc.stdout.setEncoding("utf8");
+  proc.stdout.on("data", (chunk) => {
+    buffer += chunk;
+    let index;
+    while ((index = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, index).trim(); buffer = buffer.slice(index + 1);
+      const row = parseWatchLine(line);
+      if (row && row.channel === "summary") rows.push(row);
+    }
+  });
+  proc.on("error", () => finish(true));
+  proc.on("close", () => finish(rows.length === 0));
+  setTimeout(() => { if (!settled) { try { proc.kill(); } catch (_) {} finish(rows.length > 0); } }, 8000);
+}
+
 function scriptFile() {
   const source = fs.readFileSync(path.join(__dirname, "wallpaper.ps1"));
   const stamp = crypto.createHash("sha256").update(source).digest("hex").slice(0, 16);
@@ -365,6 +472,24 @@ function loadNoticeSettings() {
   return normalizeNoticeSettings(saved);
 }
 
+function loadWechatSettings() {
+  let saved;
+  try { saved = JSON.parse(fs.readFileSync(wechatSettingsPath, "utf8")); }
+  catch { /* Existing profiles may have no saved WeChat settings. */ }
+  return normalizeWechatSettings(saved);
+}
+
+function saveWechatSettings(value) {
+  wechatSettings = normalizeWechatSettings(value);
+  try {
+    fs.mkdirSync(path.dirname(wechatSettingsPath), { recursive: true });
+    fs.writeFileSync(wechatSettingsPath, JSON.stringify(publicWechatSettings(wechatSettings)));
+  } catch (err) { /* Settings still apply for this session. */ }
+  syncWechatWatcher();
+  broadcast("wallpaper:wechat-settings", publicWechatSettings(wechatSettings));
+  return publicWechatSettings(wechatSettings);
+}
+
 function saveNoticeSettings(value) {
   noticeSettings = normalizeNoticeSettings(value);
   noticeEnabled = noticeSettings.enabled;
@@ -373,6 +498,7 @@ function saveNoticeSettings(value) {
     fs.writeFileSync(noticeSettingsPath, JSON.stringify(publicNoticeSettings(noticeSettings)));
   } catch (err) { /* Settings still apply for this session. */ }
   if (noticeEnabled) startNoticeWatcher(); else stopNoticeWatcher();
+  syncWechatWatcher();
   refreshTrayMenu();
   broadcast("wallpaper:notice-settings", publicNoticeSettings(noticeSettings));
   return publicNoticeSettings(noticeSettings);
@@ -1588,6 +1714,15 @@ ipcMain.handle("notice:settings:preview", (event) => {
   if (!fromPond(event)) return false;
   return !!publishNoticeMarquee("走马灯消息设置 · 效果预览", "desktop", true);
 });
+ipcMain.handle("wechat:settings:get", () => publicWechatSettings(wechatSettings));
+ipcMain.handle("wechat:settings:set", (event, value) => {
+  if (!fromPond(event)) return publicWechatSettings(wechatSettings);
+  return saveWechatSettings(value);
+});
+ipcMain.handle("wechat:settings:preview", (event) => {
+  if (!fromPond(event)) return false;
+  return !!publishNoticeMarquee("微信有新消息 · 走马灯提醒测试", "wechat", true);
+});
 ipcMain.handle("music:state", () => musicState);
 ipcMain.handle("music:rhythm-enabled", (event, enabled) => {
   if (!fromPond(event)) return rhythmEnabled;
@@ -1713,7 +1848,7 @@ app.whenReady().then(() => {
     updateInterval = setInterval(() => checkUpdates(false), 6 * 60 * 60 * 1000);
   }
   setTimeout(() => { sweepPortableLeftovers().catch(() => {}); }, 8000);
-  setTimeout(() => startNoticeWatcher(), 3000);
+  setTimeout(() => { startNoticeWatcher(); syncWechatWatcher(); }, 3000);
 });
 
 
@@ -1725,6 +1860,7 @@ app.on("before-quit", () => {
   if (trayMonitor) clearInterval(trayMonitor);
   stopMusicWatcher();
   stopNoticeWatcher();
+  stopWechatWatcher();
   unregisterWallpaperHotkey();
   detachSync();
 });

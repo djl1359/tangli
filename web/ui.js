@@ -560,10 +560,23 @@
       speed: $("notice-speed").value, repeats: Number($("notice-repeats").value) || 5 };
   }
 
+  function renderWechatSettings() {
+    const enabled = $("wechat-enabled"), detail = $("wechat-detail"), status = $("wechat-status");
+    if (!enabled || !detail || !window.wechatSettings) return;
+    Promise.resolve(window.wechatSettings.get()).then((cfg) => {
+      if (!cfg) return;
+      enabled.checked = cfg.enabled !== false;
+      detail.checked = cfg.detail === true;
+      detail.disabled = !enabled.checked;
+      if (status) status.textContent = "";
+    }).catch(() => {});
+  }
+
   function renderFishSettings() {
     renderJournalSkin();
     renderClockSkin();
     renderNoticeSettings();
+    renderWechatSettings();
     $("boss-visible").checked = Pond.bossVisible();
     $("friend-visible").checked = Pond.friendVisible();
     $("performance-mode").value = Pond.getPerformanceMode();
@@ -1030,6 +1043,22 @@
     for (const { id, name } of PondFish.species) speciesPicker.add(new Option(name, id));
     speciesPicker.addEventListener("change", showFishDraft);
     $("btn-fish").addEventListener("click", openFishSettings);
+    for (const tab of document.querySelectorAll("[data-fish-tab]")) {
+      tab.addEventListener("click", () => {
+        const key = tab.dataset.fishTab;
+        for (const t of document.querySelectorAll("[data-fish-tab]")) {
+          const on = t === tab;
+          t.classList.toggle("active", on);
+          t.setAttribute("aria-selected", on ? "true" : "false");
+        }
+        for (const pane of document.querySelectorAll("[data-fish-pane]")) {
+          const on = pane.dataset.fishPane === key;
+          pane.classList.toggle("active", on);
+          pane.hidden = !on;
+          if (on) pane.scrollTop = 0;
+        }
+      });
+    }
     $("boss-visible").addEventListener("change", () => Pond.setBossVisible($("boss-visible").checked));
     $("friend-visible").addEventListener("change", () => Pond.setFriendVisible($("friend-visible").checked));
     $("fish-info").addEventListener("change", (event) => {
@@ -1076,7 +1105,31 @@
       });
       window.wallpaper?.onOpenNoticeSettings?.(() => {
         openFishSettings();
-        $("notice-enabled").closest(".notice-setting").scrollIntoView({ block: "center" });
+        const tab = document.querySelector('[data-fish-tab="notice"]');
+        if (tab) tab.click();
+      });
+    }
+    if (window.wechatSettings) {
+      const saveWechat = () => {
+        const cfg = { enabled: $("wechat-enabled").checked, detail: $("wechat-detail").checked };
+        Promise.resolve(window.wechatSettings.set(cfg)).then((saved) => {
+          if (!saved) return;
+          $("wechat-detail").disabled = !saved.enabled;
+          $("wechat-status").textContent = saved.enabled ? "已保存" : "已关闭微信提醒";
+        }).catch(() => { $("wechat-status").textContent = "保存失败"; });
+      };
+      $("wechat-enabled").addEventListener("change", saveWechat);
+      $("wechat-detail").addEventListener("change", saveWechat);
+      $("wechat-preview").addEventListener("click", () => {
+        Promise.resolve(window.wechatSettings.preview()).then((ok) => {
+          $("wechat-status").textContent = ok ? "已试播" : "试播失败";
+        }).catch(() => { $("wechat-status").textContent = "试播失败"; });
+      });
+      window.wechatSettings.onChange?.((cfg) => {
+        if (!cfg) return;
+        $("wechat-enabled").checked = cfg.enabled !== false;
+        $("wechat-detail").checked = cfg.detail === true;
+        $("wechat-detail").disabled = !cfg.enabled;
       });
     }
     $("performance-mode").addEventListener("change", () => Pond.setPerformanceMode($("performance-mode").value));

@@ -298,30 +298,65 @@ button { cursor: pointer; }
   display: flex;
   flex-direction: column;
   font-size: max(.8125rem, var(--pond-ui-size));
-  width: min(33em, 100%);
-  max-height: 100%;
+  width: min(52em, 100%);
+  max-height: min(94vh, 940px);
   overflow: hidden;
   padding: 1em 1.2em .9em;
 }
-.fish-settings-body {
-  display: grid;
-  align-items: stretch;
-  gap: 1em;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
+.fish-tabs {
+  flex: none;
+  display: flex;
+  gap: .35em;
+  margin-top: .6em;
+  padding: .28em;
+  border: 1px solid rgba(83, 130, 100, .16);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .28);
 }
-.fish-settings-body > * { min-width: 0; }
-/* 两列卡片式分区：淡底与圆角区分「鱼群 / 池畔小记」与「人物 / 水底时钟」 */
-.fish-col {
-  padding: .65em .75em .8em;
+.fish-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: .5em .4em;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fish-tab:hover { background: rgba(255, 255, 255, .45); }
+.fish-tab.active { background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); }
+.fish-settings-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+.fish-pane {
+  display: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-top: .55em;
+}
+.fish-pane.active { display: block; }
+.fish-pane[hidden] { display: none; }
+.fish-pane-grid {
+  display: grid;
+  gap: 1em;
+  align-content: start;
+  min-width: 0;
+}
+.fish-col, .fish-pane-grid > fieldset {
+  min-width: 0;
+  padding: .6em .8em .7em;
   border: 1px solid rgba(83, 130, 100, .14);
   border-radius: 16px;
   background: rgba(255, 255, 255, .32);
 }
 .fish-col-a { display: flex; flex-direction: column; }
-.fish-col-a .version-info { margin-top: auto; }
 .fish-settings-body h3 { margin: 0 0 .5em; font-size: 1em; }
 .fish-settings-footer {
   flex: none;
@@ -334,11 +369,11 @@ button { cursor: pointer; }
   padding-top: .65em;
   border-top: 1px solid var(--line);
 }
-.fish-count-actions { margin-left: auto; }
+.fish-count-actions { margin-left: auto; display: flex; gap: .5em; }
 @media (min-width: 760px) {
-  .panel-fish { width: min(55em, 100%); max-height: min(92vh, 960px); }
-  .fish-settings-body { grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); gap: 1.1em; }
+  .fish-pane-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1em; }
 }
+.wechat-risk { color: #a8622a; }
 .panel-koi { width: min(520px, 100%); }
 .panel h2 { margin: 2px 0 6px; font-size: 22px; font-weight: 650; }
 .panel-fish h2 { font-size: 1.4em; }
@@ -413,7 +448,7 @@ button { cursor: pointer; }
 .fish-size-control button { flex: none; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 8px; background: #f9faf4; }
 .fish-size-control button:disabled { opacity: .5; }
 .fish-size-control output { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
-.fish-counts { display: grid; gap: .3em; }
+.fish-counts { display: grid; gap: .22em; }
 .fish-row {
   display: grid;
   grid-template-columns: 3.7em minmax(0, 1fr) auto;
@@ -424,7 +459,7 @@ button { cursor: pointer; }
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.48);
 }
-.fish-portrait { width: 100%; height: 2.3em; border-radius: 10px; background: #d6e8dc; display: grid; place-items: center; overflow: hidden; }
+.fish-portrait { width: 100%; height: 2.1em; border-radius: 10px; background: #d6e8dc; display: grid; place-items: center; overflow: hidden; }
 .fish-portrait img { width: 100%; height: 100%; object-fit: contain; }
 .fish-name { color: #31443a; font-size: max(.75rem, .9em); font-weight: 600; }
 .fish-detail { color: #65776b; font-size: max(.6875rem, .75em); margin-top: 1px; }
