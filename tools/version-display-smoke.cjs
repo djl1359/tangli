@@ -1,6 +1,6 @@
 "use strict";
-// Electron 端到端烟测：验证「安装版无 state.json」场景下官方基线显示为 1.4.0，
-// 而非错误回退到定制版版本号；并验证设置面板版本行已渲染。
+// Electron 端到端烟测：验证「安装版无 state.json」场景下官方基线显示为随包基线常量
+// （当前 v1.4.1），而非错误回退到定制版版本号；并验证设置面板版本行已渲染。
 const electron = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -40,7 +40,10 @@ app.whenReady().then(() => {
         return { hasEl: !!el, text: el ? el.textContent : '' };
       })()\`);
 
-      const pass = installedBaseline === '1.4.0' && resolved === '1.4.0' && panel.hasEl;
+      // 期望值取随包基线常量（随官方基线升级同步），且绝不能等于定制版号。
+      const expectedBaseline = baseline.FALLBACK_BASELINE.version;
+      const pass = installedBaseline === expectedBaseline && resolved === expectedBaseline
+        && installedBaseline !== require('./package.json').version && panel.hasEl;
       if (!pass) throw new Error('version display mismatch: ' + JSON.stringify({ installedBaseline, resolved, panel }));
       fs.writeFileSync(${JSON.stringify(result)}, JSON.stringify({ ok: true, installedBaseline, resolved, panel }, null, 2));
       app.quit();
