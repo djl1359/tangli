@@ -33,6 +33,9 @@ app.whenReady().then(() => {
         noLegacyCheck: !labels.some((l) => l && l !== expected && l.indexOf("检查更新") === 0),
         about: labels.filter((l) => l === "关于").length === 1,
         noVersionNotes: !labels.some((l) => l.indexOf("更新说明") >= 0 || l.indexOf("当前版本") >= 0),
+        noMarqueeTest: !labels.some((l) => l.indexOf("测试走马灯") >= 0),
+        marqueeSettings: labels.filter((l) => l === "通知走马灯提醒").length === 1 &&
+          labels.filter((l) => l === "走马灯消息设置").length === 1,
         quitLast: labels[labels.length - 1] === "退出",
       };
       const failed = Object.keys(checks).filter((key) => !checks[key]);

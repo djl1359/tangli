@@ -533,6 +533,30 @@
     if (status) status.textContent = "";
   }
 
+  function renderClockDisplay() {
+    const api = clockSkin();
+    if (!api || !api.readDisplay) return;
+    const state = api.readDisplay();
+    const rows = [
+      { key: "date", enabled: state.dateEnabled, format: state.dateFormat, formats: api.DATE_FORMATS },
+      { key: "time", enabled: state.timeEnabled, format: state.timeFormat, formats: api.TIME_FORMATS },
+      { key: "lunar", enabled: state.lunarEnabled, format: state.lunarFormat, formats: api.LUNAR_FORMATS },
+    ];
+    for (const row of rows) {
+      const toggle = $("clock-" + row.key + "-enabled");
+      const select = $("clock-" + row.key + "-format");
+      if (!toggle || !select) continue;
+      if (!select.options.length) {
+        for (const item of row.formats) select.appendChild(new Option(item.name, item.value));
+      }
+      toggle.checked = row.enabled;
+      select.value = row.format;
+      select.disabled = !row.enabled;
+    }
+    const status = $("clock-display-status");
+    if (status) status.textContent = "";
+  }
+
   function renderNoticeSettings() {
     const enabled = $("notice-enabled"), speed = $("notice-speed"), repeats = $("notice-repeats");
     const status = $("notice-status");
@@ -575,6 +599,7 @@
   function renderFishSettings() {
     renderJournalSkin();
     renderClockSkin();
+    renderClockDisplay();
     renderNoticeSettings();
     renderWechatSettings();
     $("boss-visible").checked = Pond.bossVisible();
@@ -1192,6 +1217,28 @@
         $("clock-skin-status").textContent = "已恢复默认";
       });
     }
+    const displayApi = clockSkin();
+    if (displayApi && displayApi.writeDisplay) {
+      for (const key of ["date", "time", "lunar"]) {
+        const toggle = $("clock-" + key + "-enabled");
+        const select = $("clock-" + key + "-format");
+        toggle.addEventListener("change", () => {
+          displayApi.writeDisplay({ [key + "Enabled"]: toggle.checked });
+          renderClockDisplay();
+          $("clock-display-status").textContent = "已应用";
+        });
+        select.addEventListener("change", () => {
+          displayApi.writeDisplay({ [key + "Format"]: select.value });
+          $("clock-display-status").textContent = "已应用";
+        });
+      }
+      $("clock-display-reset").addEventListener("click", () => {
+        displayApi.resetDisplay();
+        renderClockDisplay();
+        $("clock-display-status").textContent = "已恢复默认";
+      });
+    }
+
     function bindOutfit(name, statusId, read, apply) {
       const selector = `input[name="${name}"]`;
       document.querySelectorAll(selector).forEach((el) => el.addEventListener("change", async () => {
@@ -1400,6 +1447,9 @@
         case "bitan.clock.size":
         case "bitan.clock.font":
           renderClockSkin();
+          break;
+        case "bitan.clock.display":
+          renderClockDisplay();
           break;
         case "bitan.place":
           if (event.newValue) { placeRevision++; place = JSON.parse(event.newValue); applyAtmosphere(); clockTick(); markChips(); }

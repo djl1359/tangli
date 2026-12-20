@@ -1,7 +1,8 @@
 "use strict";
 // Electron 端到端烟测：池塘设置面板布局优化。
-// 断言：两列卡片式分区等高、无纵向滚动、版本信息与关键控件均在可视区内；
+// 断言：每个选项卡的两列卡片式分区等高、无纵向滚动、版本信息与关键控件均在可视区内；
 // 窄屏(<760px)自动回退为单列堆叠且不丢失任何控件。
+// 面板采用选项卡，需逐页激活后测量，否则隐藏页的控件尺寸恒为 0。
 const electron = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -43,38 +44,44 @@ app.whenReady().then(() => {
         }
         const body = ov.querySelector('.fish-settings-body');
         const panel = ov.querySelector('.panel-fish');
-        const a = ov.querySelector('.fish-col-a');
-        const b = ov.querySelector('.fish-col-b');
+        const footer = ov.querySelector('.fish-settings-footer');
         const r = (el) => { const x = el.getBoundingClientRect(); return { x: Math.round(x.x), y: Math.round(x.y), w: Math.round(x.width), h: Math.round(x.height), bottom: Math.round(x.bottom) }; };
-        const br = r(body), ar = r(a), cr = r(b);
-        const ca = getComputedStyle(a), cb = getComputedStyle(b);
         const keyIds = ['fish-counts','fish-size','fish-save','journal-skin-swatches','journal-skin-opacity',
                         'journal-skin-reset','clock-skin-font','clock-skin-opacity','version-upstream','version-local',
-                        'performance-mode','music-rhythm','fish-info','beauty-style-setting'];
-        // 条件显示或位于 footer 的控件不参与「滚动区内可见」判定，另由存在性与 footer 断言覆盖
-        const visibleIds = ['fish-counts','fish-size','journal-skin-swatches','journal-skin-opacity',
-                            'clock-skin-font','clock-skin-opacity','version-upstream','version-local',
-                            'performance-mode','music-rhythm','fish-info'];
+                        'performance-mode','music-rhythm','fish-info','beauty-style-setting',
+                        'clock-date-enabled','clock-date-format','clock-time-enabled','clock-time-format',
+                        'clock-lunar-enabled','clock-lunar-format','clock-display-reset'];
         const ids = {};
         for (const id of keyIds) ids[id] = !!document.getElementById(id);
-        const pr = r(panel);
-        const inBody = (el) => { const x = el.getBoundingClientRect(); return x.top >= br.y - 2 && x.bottom <= br.bottom + 2; };
-        const inPanel = (el) => { const x = el.getBoundingClientRect(); return x.width > 0 && x.top >= pr.y - 2 && x.bottom <= pr.bottom + 2; };
-        const version = ov.querySelector('.version-info');
-        const footer = ov.querySelector('.fish-settings-footer');
-        return {
-          viewport: { w: innerWidth, h: innerHeight },
-          panel: r(panel),
-          body: { ...br, clientH: body.clientHeight, scrollH: body.scrollHeight,
-                  gridCols: getComputedStyle(body).gridTemplateColumns,
-                  overflowY: getComputedStyle(body).overflowY },
-          colA: { ...ar, background: ca.backgroundColor, radius: ca.borderTopLeftRadius },
-          colB: { ...cr, background: cb.backgroundColor, radius: cb.borderTopLeftRadius },
-          versionInBody: inBody(version),
-          footerInViewport: r(footer).bottom <= innerHeight,
-          ids,
-          keyVisible: visibleIds.every((id) => { const el = document.getElementById(id); return el && inPanel(el); }),
+        // 条件显示或位于 footer 的控件不参与「可视区内」判定，另由存在性与 footer 断言覆盖。
+        const pondIds = ['fish-counts','fish-size','version-upstream','version-local','performance-mode','music-rhythm','fish-info'];
+        const lookIds = ['journal-skin-swatches','journal-skin-opacity','journal-skin-reset',
+                         'clock-skin-font','clock-skin-opacity',
+                         'clock-date-enabled','clock-date-format','clock-time-enabled','clock-time-format',
+                         'clock-lunar-enabled','clock-lunar-format','clock-display-reset'];
+        const snap = (tab, visibleIds) => {
+          document.querySelector('[data-fish-tab="' + tab + '"]').click();
+          const grid = ov.querySelector('.fish-pane.active .fish-pane-grid');
+          const br = r(body), pr = r(panel);
+          const inBody = (el) => { const x = el.getBoundingClientRect(); return x.top >= br.y - 2 && x.bottom <= br.bottom + 2; };
+          const inPanel = (el) => { const x = el.getBoundingClientRect(); return x.width > 0 && x.top >= pr.y - 2 && x.bottom <= pr.bottom + 2; };
+          const style = (el) => ({ background: getComputedStyle(el).backgroundColor, radius: getComputedStyle(el).borderTopLeftRadius });
+          const a = ov.querySelector('.fish-col-a'), b = ov.querySelector('.fish-col-b');
+          return {
+            pane: tab,
+            viewport: { w: innerWidth, h: innerHeight },
+            panel: pr,
+            body: { ...br, clientH: body.clientHeight, scrollH: body.scrollHeight,
+                    gridCols: grid ? getComputedStyle(grid).gridTemplateColumns : 'none',
+                    overflowY: getComputedStyle(body).overflowY },
+            colA: a ? { ...r(a), ...style(a) } : null,
+            colB: b ? { ...r(b), ...style(b) } : null,
+            versionInBody: inBody(ov.querySelector('.version-info')),
+            footerInViewport: r(footer).bottom <= innerHeight,
+            keyVisible: visibleIds.every((id) => { const el = document.getElementById(id); return el && inPanel(el); }),
+          };
         };
+        return { pond: snap('pond', pondIds), look: snap('look', lookIds), ids };
       })()\`;
 
       const wide = await win.webContents.executeJavaScript(measure);
@@ -88,14 +95,17 @@ app.whenReady().then(() => {
       win.webContents.debugger.detach();
 
       const allIds = Object.values(wide.ids).every(Boolean) && Object.values(narrow.ids).every(Boolean);
+      const cols = (snap) => snap.body.gridCols.split(' ').filter(Boolean).length;
       const pass =
-        wide.body.scrollH <= wide.body.clientH + 1 &&
-        wide.body.gridCols.split(' ').length === 2 &&
-        wide.colA.h === wide.colB.h &&
-        wide.colA.radius !== '0px' && wide.colA.background !== 'rgba(0, 0, 0, 0)' &&
-        wide.versionInBody && wide.footerInViewport && wide.keyVisible &&
-        narrow.body.gridCols.split(' ').length === 1 &&
-        narrow.footerInViewport && allIds;
+        wide.pond.body.scrollH <= wide.pond.body.clientH + 1 &&
+        cols(wide.pond) === 2 && cols(wide.look) === 2 &&
+        wide.pond.colA.h === wide.pond.colB.h &&
+        wide.pond.colA.radius !== '0px' && wide.pond.colA.background !== 'rgba(0, 0, 0, 0)' &&
+        wide.pond.versionInBody &&
+        [wide.pond, wide.look, narrow.pond, narrow.look].every((snap) => snap.footerInViewport) &&
+        wide.pond.keyVisible && wide.look.keyVisible &&
+        cols(narrow.pond) === 1 && cols(narrow.look) === 1 &&
+        allIds;
 
       const expected = { wide, narrow, allIds };
       if (!pass) throw new Error('fish settings layout mismatch: ' + JSON.stringify(expected));

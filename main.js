@@ -554,7 +554,6 @@ function refreshTrayMenu() {
       saveNoticeSettings({ ...publicNoticeSettings(noticeSettings), enabled: item.checked });
     } },
     { label: "走马灯消息设置", click: () => openNoticeSettings() },
-    { label: "测试走马灯提醒", click: () => publishNoticeMarquee("微信有新消息 · 走马灯提醒测试", "desktop", true) },
     { label: "检查更新（原版 / 定制版）", click: () => openUpdateCenter() },
     { label: "关于", click: () => showInstalledUpdateNotes().catch(logWallpaperError) },
     { type: "separator" },

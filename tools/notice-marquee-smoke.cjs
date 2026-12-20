@@ -50,6 +50,24 @@ app.whenReady().then(() => {
         };
       })()\`);
 
+      const hover = await win.webContents.executeJavaScript(\`(() => {
+        const root = document.getElementById('notice-marquee');
+        const track = document.getElementById('notice-marquee-text');
+        const before = window.noticeMarquee.state();
+        track.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
+        const paused = window.noticeMarquee.state();
+        const pausedClassOn = root.classList.contains('paused');
+        const computedPaused = getComputedStyle(track).animationPlayState;
+        track.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }));
+        const resumed = window.noticeMarquee.state();
+        const pausedClassOff = root.classList.contains('paused');
+        const computedResumed = getComputedStyle(track).animationPlayState;
+        return { before, paused, resumed, computedPaused, computedResumed,
+          pausedClassOn, pausedClassOff,
+          rootPointerEvents: getComputedStyle(root).pointerEvents,
+          trackPointerEvents: getComputedStyle(track).pointerEvents };
+      })()\`);
+
       await win.webContents.executeJavaScript(
         'document.getElementById("notice-marquee-text").dispatchEvent(new AnimationEvent("animationend", { bubbles: true }))');
       await new Promise((r) => setTimeout(r, 150));
@@ -57,7 +75,7 @@ app.whenReady().then(() => {
 
       const expected = {
         model: { width: model.width, left: model.left, top: model.top, repeats: model.repeats, totalMs: model.totalMs },
-        state, css, afterVisible: after.visible,
+        state, css, hover, afterVisible: after.visible,
       };
       const pass = state.visible === true &&
         state.text.indexOf('微信有新消息') >= 0 &&
@@ -69,6 +87,10 @@ app.whenReady().then(() => {
         css.maskImage.indexOf('rgb(0, 0, 0) 24%') >= 0 &&
         css.width === model.width && css.top === model.top &&
         css.overflow === 'hidden' &&
+        hover.before.paused === false &&
+        hover.paused.paused === true && hover.computedPaused === 'paused' && hover.pausedClassOn === true &&
+        hover.resumed.paused === false && hover.computedResumed === 'running' && hover.pausedClassOff === false &&
+        hover.rootPointerEvents === 'none' && hover.trackPointerEvents === 'auto' &&
         after.visible === false;
       if (!pass) throw new Error('notice marquee mismatch: ' + JSON.stringify(expected));
       fs.writeFileSync(${JSON.stringify(result)}, JSON.stringify({ ok: true, expected }, null, 2));

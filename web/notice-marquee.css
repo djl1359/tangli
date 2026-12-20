@@ -47,6 +47,8 @@
   color: #1e4e46;
   text-shadow: 0 1px 2px rgba(255, 255, 255, 0.95), 0 0 10px rgba(255, 255, 255, 0.85);
   will-change: transform;
+  /* 容器不拦截桌面点击，只有滚动文字本身可以接收鼠标悬停。 */
+  pointer-events: auto;
 }
 
 .nm-track.run {

@@ -194,6 +194,33 @@
               </div>
               <small>池畔小记隐藏时在水底显示；颜色、亮度、数字长度与字体立即生效并记住。</small>
             </fieldset>
+            <fieldset class="journal-skin-setting clock-display-setting"><legend>池底显示内容</legend>
+              <div class="clock-display-groups">
+                <div class="clock-display-group">
+                  <label class="clock-display-toggle"><input id="clock-date-enabled" type="checkbox" /> <strong>池底日期</strong></label>
+                  <small class="clock-display-hint">第一行显示公历日期</small>
+                  <label class="clock-display-label" for="clock-date-format">日期格式</label>
+                  <select id="clock-date-format" aria-label="池底日期格式"></select>
+                </div>
+                <div class="clock-display-group">
+                  <label class="clock-display-toggle"><input id="clock-time-enabled" type="checkbox" /> <strong>池底时间</strong></label>
+                  <small class="clock-display-hint">数码管或文字显示当前时间</small>
+                  <label class="clock-display-label" for="clock-time-format">时间格式</label>
+                  <select id="clock-time-format" aria-label="池底时间格式"></select>
+                </div>
+                <div class="clock-display-group">
+                  <label class="clock-display-toggle"><input id="clock-lunar-enabled" type="checkbox" /> <strong>池底农历</strong></label>
+                  <small class="clock-display-hint">另起一行显示农历日期</small>
+                  <label class="clock-display-label" for="clock-lunar-format">农历格式</label>
+                  <select id="clock-lunar-format" aria-label="池底农历格式"></select>
+                </div>
+              </div>
+              <div class="journal-skin-row journal-skin-actions">
+                <button id="clock-display-reset" type="button">恢复默认</button>
+                <span id="clock-display-status" role="status" aria-live="polite"></span>
+              </div>
+              <small>池畔小记隐藏时生效；日期、时间、农历三行可独立开关，格式立即生效并记住。</small>
+            </fieldset>
           </div>
         </section>
 

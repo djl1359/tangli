@@ -4323,6 +4323,7 @@
   let floorClockTz = null;
   let floorClockSkinKey = null;
   let floorClockColors = null;
+  let floorClockDisplayKey = null;
 
   // Segment map for digits 0-9: a,b,c,d,e,f,g.
   const SEG7 = [
@@ -4472,15 +4473,33 @@
       floorClockSecond = -1;
       return;
     }
+    // Display settings (date / time / lunar rows) are optional so older
+    // renderers and smoke stubs keep the original two-row layout.
+    const display = Clock.readDisplay ? Clock.readDisplay() : null;
+    const dKey = display ? (Clock.displayKey ? Clock.displayKey(display) : JSON.stringify(display)) : "";
+    if (dKey !== floorClockDisplayKey) {
+      floorClockDisplayKey = dKey;
+      floorClockSecond = -1;
+    }
     const now = Date.now();
     const second = Math.floor(now / 1000);
     if (second !== floorClockSecond || state.tz !== floorClockTz) {
-      const formatted = Clock.format(new Date(now), state.tz);
-      floorClockText = formatted || Clock.localFallback(new Date(now));
+      const date = new Date(now);
+      const formatted = Clock.formatDisplay
+        ? Clock.formatDisplay(date, state.tz, display)
+        : (Clock.format(date, state.tz) || Clock.localFallback(date));
+      floorClockText = formatted || Clock.localFallback(date);
       floorClockSecond = second;
       floorClockTz = state.tz;
     }
     if (!floorClockText) return;
+    const showDate = !display || display.dateEnabled !== false;
+    const showTime = !display || display.timeEnabled !== false;
+    const showLunar = !!(display && display.lunarEnabled === true);
+    const dateText = floorClockText.date || "";
+    const timeText = floorClockText.time || "";
+    const lunarText = floorClockText.lunar || "";
+    if (!((showDate && dateText) || (showTime && timeText) || (showLunar && lunarText))) return;
     // Cache the parsed skin so localStorage is read only when it changes.
     const skin = Clock.readSkin ? Clock.readSkin() : { color: Clock.DEFAULT_COLOR, opacity: Clock.DEFAULT_OPACITY };
     const digitSize = skin.size !== undefined ? skin.size : (Clock.DEFAULT_SIZE || 100);
@@ -4502,58 +4521,82 @@
     const size = Math.max(14, Math.min(W, H) * 0.052);
     const scale = Math.min(1.8, Math.max(0.6, digitSize / 100));
     const centerY = H * 0.52;
-    ctx.save();
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.font = "600 " + size.toFixed(1) + "px 'Microsoft YaHei', sans-serif";
-    ctx.fillStyle = onColor;
-    ctx.shadowColor = onColor;
-    ctx.shadowBlur = size * 0.4;
-    ctx.fillText(floorClockText.date, W / 2, centerY - size * 1.25);
-    ctx.restore();
-
-    const time = floorClockText.time;
-    const top = centerY + size * 0.15;
     const digitH = size * 1.9 * scale;
-    const glyphFont = Clock.isGlyphFont ? Clock.isGlyphFont(timeFont) : true;
-    ctx.save();
-    ctx.shadowColor = onColor;
-    if (glyphFont) {
-      // Seven-segment time display (HH:MM:SS), scaled by the size setting.
-      const digitW = size * 1.05 * scale;
-      const gap = size * 0.34 * scale;
-      const colonW = size * 0.52 * scale;
-      const glyphs = time.split("");
-      let totalW = 0;
-      for (const ch of glyphs) totalW += (ch === ":" ? colonW : digitW) + gap;
-      totalW -= gap;
-      let cursor = W / 2 - totalW / 2;
-      const thickness = Math.max(2, size * 0.13 * scale);
-      ctx.shadowBlur = size * 0.6 * scale;
-      for (const ch of glyphs) {
-        const w = ch === ":" ? colonW : digitW;
-        drawSeg7Glyph(ch, cursor, top, w, digitH, onColor, offColor, thickness, size * 0.45 * scale, timeFont);
-        cursor += w + gap;
-      }
-    } else {
-      // Plain text time in the selected typeface. The size setting scales the
-      // font directly; cap the width so a large value never overflows the pond.
-      const stack = Clock.fontStack ? Clock.fontStack(timeFont) : "'Consolas', monospace";
-      let fontPx = digitH;
-      ctx.font = "700 " + fontPx.toFixed(1) + "px " + stack;
-      const measured = ctx.measureText(time).width;
-      const maxW = W * 0.82;
-      if (measured > maxW && measured > 0) {
-        fontPx *= maxW / measured;
-        ctx.font = "700 " + fontPx.toFixed(1) + "px " + stack;
-      }
+    // Three evenly spaced rows. The first two keep the original date/time
+    // positions; the lunar row sits one equal step below the time row.
+    const firstRowY = centerY - size * 1.25;
+    const rowStep = size * 1.25 + size * 0.15 + digitH * 0.5;
+    const rowY = [firstRowY, firstRowY + rowStep, firstRowY + rowStep * 2];
+
+    function drawTextRow(text, y, fontScale) {
+      ctx.save();
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
+      ctx.font = "600 " + (size * fontScale).toFixed(1) + "px 'Microsoft YaHei', sans-serif";
       ctx.fillStyle = onColor;
-      ctx.shadowBlur = Math.max(2, fontPx * 0.22);
-      ctx.fillText(time, W / 2, top + digitH * 0.5);
+      ctx.shadowColor = onColor;
+      ctx.shadowBlur = size * 0.4;
+      ctx.fillText(text, W / 2, y);
+      ctx.restore();
     }
-    ctx.restore();
+
+    // Collect the enabled rows first so a lone row lands on the middle line
+    // and any two rows occupy the upper two lines.
+    const rows = [];
+    if (showDate && dateText) rows.push({ text: dateText, type: "text", fontScale: 1 });
+    if (showTime && timeText) rows.push({ text: timeText, type: "time" });
+    if (showLunar && lunarText) rows.push({ text: lunarText, type: "text", fontScale: 0.86 });
+    const firstSlot = rows.length === 1 ? 1 : 0;
+    rows.forEach((row, index) => {
+      const y = rowY[firstSlot + index];
+      if (row.type === "text") {
+        drawTextRow(row.text, y, row.fontScale);
+        return;
+      }
+      const time = row.text;
+      // Chinese / 12-hour formats contain characters the seven-segment
+      // renderer cannot draw; fall back to the selected system typeface.
+      const glyphFont = /^[0-9:]+$/.test(time) && (Clock.isGlyphFont ? Clock.isGlyphFont(timeFont) : true);
+      ctx.save();
+      ctx.shadowColor = onColor;
+      if (glyphFont) {
+        // Seven-segment time display (HH:MM:SS), scaled by the size setting.
+        const digitW = size * 1.05 * scale;
+        const gap = size * 0.34 * scale;
+        const colonW = size * 0.52 * scale;
+        const glyphs = time.split("");
+        let totalW = 0;
+        for (const ch of glyphs) totalW += (ch === ":" ? colonW : digitW) + gap;
+        totalW -= gap;
+        let cursor = W / 2 - totalW / 2;
+        const thickness = Math.max(2, size * 0.13 * scale);
+        const top = y - digitH * 0.5;
+        ctx.shadowBlur = size * 0.6 * scale;
+        for (const ch of glyphs) {
+          const w = ch === ":" ? colonW : digitW;
+          drawSeg7Glyph(ch, cursor, top, w, digitH, onColor, offColor, thickness, size * 0.45 * scale, timeFont);
+          cursor += w + gap;
+        }
+      } else {
+        // Plain text time in the selected typeface. The size setting scales the
+        // font directly; cap the width so a large value never overflows the pond.
+        const stack = Clock.fontStack ? Clock.fontStack(timeFont) : "'Consolas', monospace";
+        let fontPx = digitH;
+        ctx.font = "700 " + fontPx.toFixed(1) + "px " + stack;
+        const measured = ctx.measureText(time).width;
+        const maxW = W * 0.82;
+        if (measured > maxW && measured > 0) {
+          fontPx *= maxW / measured;
+          ctx.font = "700 " + fontPx.toFixed(1) + "px " + stack;
+        }
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = onColor;
+        ctx.shadowBlur = Math.max(2, fontPx * 0.22);
+        ctx.fillText(time, W / 2, y);
+      }
+      ctx.restore();
+    });
   }
 
   let meshReady = false;

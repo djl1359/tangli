@@ -38,8 +38,14 @@
     root.style.setProperty("--nm-mask", m.maskImage);
   }
 
+  function setPaused(paused) {
+    track.style.animationPlayState = paused ? "paused" : "running";
+    root.classList.toggle("paused", !!paused);
+  }
+
   function hide() {
     track.classList.remove("run");
+    setPaused(false);
     track.textContent = "";
     root.classList.add("hidden");
   }
@@ -50,6 +56,8 @@
     track.classList.remove("run");
     track.textContent = String(text || m.text || "").slice(0, 200);
     root.classList.remove("hidden");
+    // 若鼠标仍在文字上，新提醒从暂停状态开始，移开后立即继续。
+    setPaused(track.matches(":hover"));
     // 强制重排以重启动画，保证每次提醒都完整播放 5 次
     void track.offsetWidth;
     track.classList.add("run");
@@ -57,6 +65,9 @@
   }
 
   track.addEventListener("animationend", hide);
+  // 悬停暂停滚动，移开继续；不改动动画本身的重复次数与时长。
+  track.addEventListener("mouseenter", () => setPaused(true));
+  track.addEventListener("mouseleave", () => setPaused(false));
   window.addEventListener("resize", () => {
     if (!root.classList.contains("hidden") && track.textContent) {
       applyModel(localModel(track.textContent));
@@ -71,6 +82,8 @@
     width: root.style.getPropertyValue("--nm-width"),
     top: root.style.getPropertyValue("--nm-top"),
     running: track.classList.contains("run"),
+    paused: track.style.animationPlayState === "paused",
+    pointerEvents: getComputedStyle(track).pointerEvents,
   }) };
 
   const wallpaper = window.wallpaper;

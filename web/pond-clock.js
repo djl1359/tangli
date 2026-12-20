@@ -59,6 +59,56 @@
     { name: "墨绿", value: "#5fe0a8" },
   ];
 
+  // ---- Content settings: date / time / lunar rows -------------------------
+  // Stored as one JSON object so the three rows can be switched and formatted
+  // independently without touching the existing skin keys.
+  const DISPLAY_KEY = "bitan.clock.display";
+  const DATE_FORMATS = [
+    { name: "2026年12月20日 星期日", value: "cn-week" },
+    { name: "2026年12月20日", value: "cn" },
+    { name: "2026-12-20", value: "iso" },
+    { name: "2026/12/20", value: "slash" },
+    { name: "2026.12.20", value: "dot" },
+    { name: "12月20日 星期日", value: "md-week" },
+    { name: "12月20日", value: "md" },
+  ];
+  const TIME_FORMATS = [
+    { name: "18:11:13（含秒）", value: "hms" },
+    { name: "18:11（不含秒）", value: "hm" },
+    { name: "下午 06:11:13", value: "ampm-hms" },
+    { name: "下午 06:11", value: "ampm-hm" },
+    { name: "18时11分13秒", value: "cn-hms" },
+    { name: "18时11分", value: "cn-hm" },
+  ];
+  const LUNAR_FORMATS = [
+    { name: "农历冬月十二", value: "lunar" },
+    { name: "冬月十二（简）", value: "lunar-short" },
+    { name: "丙午年冬月十二", value: "lunar-ganzhi" },
+    { name: "马年 · 农历冬月十二", value: "lunar-zodiac" },
+    { name: "丙午马年 冬月十二", value: "lunar-full" },
+  ];
+  const DEFAULT_DISPLAY = {
+    dateEnabled: true, dateFormat: "cn-week",
+    timeEnabled: true, timeFormat: "hms",
+    lunarEnabled: true, lunarFormat: "lunar",
+  };
+  // Traditional month names and the twelve earthly branches / zodiac animals.
+  const LUNAR_MONTH_ALIAS = { "一月": "正月", "十一月": "冬月", "十二月": "腊月" };
+  const LUNAR_DAY_DIGITS = ["", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
+  const ZODIAC_BRANCH = {
+    "子": "鼠", "丑": "牛", "寅": "虎", "卯": "兔", "辰": "龙", "巳": "蛇",
+    "午": "马", "未": "羊", "申": "猴", "酉": "鸡", "戌": "狗", "亥": "猪",
+  };
+  function lunarDayName(day) {
+    const d = Number(day);
+    if (!Number.isInteger(d) || d < 1 || d > 30) return "";
+    if (d === 10) return "初十";
+    if (d === 20) return "二十";
+    if (d === 30) return "三十";
+    return (d < 10 ? "初" : d < 20 ? "十" : "廿") + LUNAR_DAY_DIGITS[d % 10];
+  }
+  function zodiacOf(ganzhi) { return ZODIAC_BRANCH[String(ganzhi || "").slice(-1)] || ""; }
+
   function hexToRgb(value) {
     const match = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(String(value || "").trim());
     if (!match) return null;
@@ -150,6 +200,59 @@
     return readSkin(store);
   }
 
+  function validFormat(list, value, fallback) {
+    return list.some((item) => item.value === value) ? value : fallback;
+  }
+
+  function readDisplay(storage) {
+    const store = storage || globalThis.localStorage;
+    let saved = null;
+    try {
+      const raw = store?.getItem(DISPLAY_KEY);
+      if (raw) saved = JSON.parse(raw);
+    } catch (_) { /* malformed or unavailable storage falls back to defaults */ }
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) saved = {};
+    const flag = (value, fallback) => typeof value === "boolean" ? value : fallback;
+    return {
+      dateEnabled: flag(saved.dateEnabled, DEFAULT_DISPLAY.dateEnabled),
+      dateFormat: validFormat(DATE_FORMATS, saved.dateFormat, DEFAULT_DISPLAY.dateFormat),
+      timeEnabled: flag(saved.timeEnabled, DEFAULT_DISPLAY.timeEnabled),
+      timeFormat: validFormat(TIME_FORMATS, saved.timeFormat, DEFAULT_DISPLAY.timeFormat),
+      lunarEnabled: flag(saved.lunarEnabled, DEFAULT_DISPLAY.lunarEnabled),
+      lunarFormat: validFormat(LUNAR_FORMATS, saved.lunarFormat, DEFAULT_DISPLAY.lunarFormat),
+    };
+  }
+
+  // Merge a partial patch into the stored display settings; unknown keys and
+  // unknown format values are ignored so a stale UI can never corrupt them.
+  function writeDisplay(patch, storage) {
+    const store = storage || globalThis.localStorage;
+    const current = readDisplay(store);
+    const change = patch && typeof patch === "object" ? patch : {};
+    const next = {
+      dateEnabled: typeof change.dateEnabled === "boolean" ? change.dateEnabled : current.dateEnabled,
+      dateFormat: validFormat(DATE_FORMATS, change.dateFormat, current.dateFormat),
+      timeEnabled: typeof change.timeEnabled === "boolean" ? change.timeEnabled : current.timeEnabled,
+      timeFormat: validFormat(TIME_FORMATS, change.timeFormat, current.timeFormat),
+      lunarEnabled: typeof change.lunarEnabled === "boolean" ? change.lunarEnabled : current.lunarEnabled,
+      lunarFormat: validFormat(LUNAR_FORMATS, change.lunarFormat, current.lunarFormat),
+    };
+    try { store?.setItem(DISPLAY_KEY, JSON.stringify(next)); } catch (_) { /* ignore */ }
+    return readDisplay(store);
+  }
+
+  function resetDisplay(storage) {
+    const store = storage || globalThis.localStorage;
+    try { store?.removeItem(DISPLAY_KEY); } catch (_) { /* ignore */ }
+    return readDisplay(store);
+  }
+
+  // Cache key used by the canvas renderer to refresh immediately on a change.
+  function displayKey(display) {
+    const d = display || DEFAULT_DISPLAY;
+    return [d.dateEnabled, d.dateFormat, d.timeEnabled, d.timeFormat, d.lunarEnabled, d.lunarFormat].join("|");
+  }
+
   function hiddenFromStorage(storage) {
     try {
       return JSON.parse(storage?.getItem(HIDDEN_KEY)) === true;
@@ -186,18 +289,117 @@
     }
     if (!parts.hour || !parts.minute || !parts.second) return null;
     return {
+      year: parts.year || "", month: parts.month || "", day: parts.day || "",
+      hour: parts.hour || "", minute: parts.minute || "", second: parts.second || "",
+      weekday: parts.weekday || "",
       date: `${parts.year}年${Number(parts.month)}月${Number(parts.day)}日 ${parts.weekday || ""}`.trim(),
       time: `${parts.hour}:${parts.minute}:${parts.second}`,
-      weekday: parts.weekday || "",
     };
   }
 
   function localFallback(date) {
     const d = date instanceof Date ? date : new Date();
     return {
+      year: String(d.getFullYear()), month: pad(d.getMonth() + 1), day: pad(d.getDate()),
+      hour: pad(d.getHours()), minute: pad(d.getMinutes()), second: pad(d.getSeconds()),
+      weekday: WEEKDAYS[d.getDay()],
       date: `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${WEEKDAYS[d.getDay()]}`,
       time: `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`,
-      weekday: WEEKDAYS[d.getDay()],
+    };
+  }
+
+  function formatDate(parts, fmt) {
+    const p = parts || {};
+    if (!p.year || !p.month || !p.day) return p.date || "";
+    const y = p.year, m = Number(p.month), d = Number(p.day), w = p.weekday || "";
+    const mm = pad(m), dd = pad(d);
+    switch (fmt) {
+      case "cn": return `${y}年${m}月${d}日`;
+      case "iso": return `${y}-${mm}-${dd}`;
+      case "slash": return `${y}/${mm}/${dd}`;
+      case "dot": return `${y}.${mm}.${dd}`;
+      case "md-week": return `${m}月${d}日${w ? " " + w : ""}`;
+      case "md": return `${m}月${d}日`;
+      case "cn-week":
+      default: return `${y}年${m}月${d}日${w ? " " + w : ""}`;
+    }
+  }
+
+  function formatTime(parts, fmt) {
+    const p = parts || {};
+    if (p.hour === undefined || p.minute === undefined || p.second === undefined) return p.time || "";
+    const h = Number(p.hour), m = Number(p.minute), s = Number(p.second);
+    if (![h, m, s].every(Number.isFinite)) return p.time || "";
+    const hh = pad(h), mm = pad(m), ss = pad(s);
+    const ampm = h < 12 ? "上午" : "下午";
+    const h12 = pad(h % 12 === 0 ? 12 : h % 12);
+    switch (fmt) {
+      case "hm": return `${hh}:${mm}`;
+      case "ampm-hms": return `${ampm} ${h12}:${mm}:${ss}`;
+      case "ampm-hm": return `${ampm} ${h12}:${mm}`;
+      case "cn-hms": return `${h}时${m}分${s}秒`;
+      case "cn-hm": return `${h}时${m}分`;
+      case "hms":
+      default: return `${hh}:${mm}:${ss}`;
+    }
+  }
+
+  // Chinese lunar calendar via ICU's built-in `chinese` calendar. This avoids
+  // shipping a year table and stays correct (including leap months) for every
+  // date the runtime supports; `zh-CN` supplies the month names and ganzhi.
+  function lunarParts(date, tz) {
+    const target = date instanceof Date ? date : new Date();
+    try {
+      const parts = {};
+      new Intl.DateTimeFormat("zh-CN-u-ca-chinese", {
+        timeZone: tz || DEFAULT_TZ, year: "numeric", month: "long", day: "numeric",
+      }).formatToParts(target).forEach((part) => { parts[part.type] = part.value; });
+      const rawMonth = parts.month || "";
+      const month = rawMonth.replace(/^闰/, "");
+      const day = Number(parts.day);
+      if (!month || !Number.isInteger(day) || day < 1 || day > 30) return null;
+      const ganzhi = parts.yearName || "";
+      return {
+        month, leap: rawMonth.startsWith("闰"), day,
+        monthName: LUNAR_MONTH_ALIAS[month] || month,
+        dayName: lunarDayName(day), ganzhi,
+        zodiac: zodiacOf(ganzhi), relatedYear: parts.relatedYear || "",
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function formatLunar(date, tz, fmt) {
+    const p = lunarParts(date, tz);
+    if (!p) return "";
+    const md = (p.leap ? "闰" : "") + p.monthName + p.dayName;
+    switch (fmt) {
+      case "lunar-short": return md;
+      case "lunar-ganzhi": return (p.ganzhi || p.relatedYear) + "年" + md;
+      case "lunar-zodiac": return (p.zodiac ? p.zodiac + "年 · " : "") + "农历" + md;
+      case "lunar-full": return p.ganzhi ? p.ganzhi + (p.zodiac || "") + "年 " + md : md;
+      case "lunar":
+      default: return "农历" + md;
+    }
+  }
+
+  // Produce the three ready-to-paint rows. Disabled rows are empty strings so
+  // the renderer can simply skip them.
+  function formatDisplay(date, tz, display) {
+    const target = date instanceof Date ? date : new Date();
+    const cfg = display || DEFAULT_DISPLAY;
+    const parts = format(target, tz) || localFallback(target);
+    return {
+      date: cfg.dateEnabled ? formatDate(parts, cfg.dateFormat) : "",
+      time: cfg.timeEnabled ? formatTime(parts, cfg.timeFormat) : "",
+      lunar: cfg.lunarEnabled
+        ? (formatLunar(target, tz, cfg.lunarFormat) || formatLunar(target, undefined, cfg.lunarFormat))
+        : "",
+      weekday: parts.weekday || "",
+      dateEnabled: cfg.dateEnabled !== false,
+      timeEnabled: cfg.timeEnabled !== false,
+      lunarEnabled: cfg.lunarEnabled === true,
     };
   }
 
@@ -205,8 +407,12 @@
     HIDDEN_KEY, DEFAULT_TZ, DEFAULT_COLOR, DEFAULT_OPACITY,
     SIZE_KEY, FONT_KEY, MIN_SIZE, MAX_SIZE, DEFAULT_SIZE, DEFAULT_FONT,
     PRESETS, FONTS, FONT_STACKS, GLYPH_FONTS,
+    DISPLAY_KEY, DATE_FORMATS, TIME_FORMATS, LUNAR_FORMATS, DEFAULT_DISPLAY,
+    LUNAR_MONTH_ALIAS, ZODIAC_BRANCH,
     hiddenFromStorage, isHidden, format, localFallback,
     hexToRgb, fontStack, isSeg7, isGlyphFont, readSkin, writeSkin, writeStyle, resetSkin,
+    readDisplay, writeDisplay, resetDisplay, displayKey,
+    lunarDayName, zodiacOf, lunarParts, formatDate, formatTime, formatLunar, formatDisplay,
   };
   if (typeof window !== "undefined") window.PondClock = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
