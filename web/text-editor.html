@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'">
+  <title>输入内容</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="journal-editor text-editor">
+  <form id="text-form">
+    <label id="text-label" for="text-value">输入内容</label>
+    <input id="text-value" autocomplete="off" autofocus>
+    <div class="text-editor-actions">
+      <button id="text-cancel" type="button">取消</button>
+      <button type="submit">确定</button>
+    </div>
+  </form>
+  <script src="text-editor.js"></script>
+</body>
+</html>

@@ -1923,6 +1923,61 @@ ipcMain.handle("journal:submit", (event, text) => {
     journalEditor.close();
   }
 });
+
+// 桌面平铺时键盘焦点留在 Explorer，文字输入框改由这个小窗口承载。
+let textEditor, finishTextEdit;
+ipcMain.handle("desktop-tools:prompt", (event, options) => {
+  if (!fromPond(event)) return null;
+  const data = {
+    title: String((options && options.title) || "输入内容"),
+    value: String((options && options.value) || ""),
+    maxLength: Math.max(1, Math.min(200, Number(options && options.maxLength) || 120)),
+  };
+  if (textEditor && !textEditor.isDestroyed()) {
+    const done = finishTextEdit;
+    finishTextEdit = null;
+    textEditor.destroy();
+    textEditor = null;
+    if (done) done(null);
+  }
+  return new Promise((resolve) => {
+    const owner = event.sender;
+    finishTextEdit = resolve;
+    const editor = new BrowserWindow({ width: 420, height: 168, useContentSize: true, show: false,
+      resizable: false, autoHideMenuBar: true, backgroundColor: "#f6f4ef",
+      webPreferences: { preload: path.join(__dirname, "text-editor-preload.js"), sandbox: true,
+        contextIsolation: true, nodeIntegration: false } });
+    textEditor = editor;
+    const close = () => editor.close();
+    owner.once("destroyed", close);
+    editor.once("ready-to-show", () => { editor.show(); editor.focus(); });
+    editor.once("closed", () => {
+      owner.removeListener("destroyed", close);
+      if (textEditor === editor) textEditor = null;
+      if (finishTextEdit) { const done = finishTextEdit; finishTextEdit = null; done(null); }
+    });
+    editor.webContents.once("did-finish-load", () => editor.webContents.send("text-editor:init", data));
+    editor.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    editor.webContents.on("will-navigate", (e) => e.preventDefault());
+    editor.loadFile(path.join(__dirname, "web", "text-editor.html")).catch((error) => { logWallpaperError(error); close(); });
+  });
+});
+ipcMain.handle("text-editor:submit", (event, text) => {
+  if (event.sender !== textEditor?.webContents || !finishTextEdit) return;
+  const editor = textEditor;
+  const done = finishTextEdit;
+  finishTextEdit = null;
+  done(String(text == null ? "" : text).slice(0, 200));
+  editor.close();
+});
+ipcMain.handle("text-editor:cancel", (event) => {
+  if (event.sender !== textEditor?.webContents || !finishTextEdit) return;
+  const editor = textEditor;
+  const done = finishTextEdit;
+  finishTextEdit = null;
+  done(null);
+  editor.close();
+});
 ipcMain.on("scene:preview", (event, key, value) => {
   if (!fromPond(event) || !Object.hasOwn(previewChoices, key) || !previewChoices[key].includes(value) || previewState[key] === value) return;
   previewState[key] = value;

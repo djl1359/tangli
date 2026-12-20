@@ -27,6 +27,7 @@
       "desktop-layout.js",
       "preload.js",
       "journal-editor-preload.js",
+      "text-editor-preload.js",
       "media-monitor.js",
       "media-watch.ps1",
       "music-beat.js",

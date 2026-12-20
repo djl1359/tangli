@@ -144,6 +144,11 @@ button { cursor: pointer; }
 .journal-editor { background: #f6f4ef; padding: 17px 20px; }
 .journal-editor #task-form { flex-wrap: wrap; }
 .journal-editor label { width: 100%; margin-bottom: 8px; font-weight: 600; }
+.text-editor #text-form { display: flex; flex-wrap: wrap; gap: 8px; }
+.text-editor #text-value { width: 100%; padding: 8px 10px; border: 1px solid rgba(90, 78, 58, .24); border-radius: 8px; background: #fff; }
+.text-editor-actions { display: flex; justify-content: flex-end; gap: 8px; width: 100%; }
+.text-editor-actions button { padding: 6px 14px; border: 0; border-radius: 8px; background: #1e4e46; color: #fff; }
+.text-editor-actions #text-cancel { background: rgba(90, 78, 58, .14); color: inherit; }
 .pond-low-power .journal { backdrop-filter: none; -webkit-backdrop-filter: none; }
 .journal .j-kicker,
 .journal .j-time,
@@ -619,3 +624,41 @@ input[type="range"] { width: 100%; accent-color: var(--teal); }
 .notice-setting select { max-width: 46%; }
 .notice-setting input[type="range"] { flex: 1 1 auto; min-width: 0; }
 @media (max-width: 420px) { .outfit-settings { grid-template-columns: 1fr; gap: 0; } }
+
+/* 桌面平铺模式：原生控件无法响应模拟点击，用这些浮层代替。 */
+.desktop-option-popup {
+  position: fixed;
+  z-index: 90;
+  max-height: 280px;
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--cream-solid);
+  box-shadow: 0 16px 44px rgba(24, 42, 38, .28);
+}
+.desktop-option {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+}
+.desktop-option:hover, .desktop-option.selected { background: rgba(30, 78, 70, .13); }
+.desktop-option:disabled { opacity: .45; cursor: default; }
+.desktop-color-popup { display: grid; grid-template-columns: repeat(6, 24px); gap: 6px; }
+.desktop-color-option {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.desktop-color-option.selected { box-shadow: 0 0 0 2px var(--teal); }
+.desktop-color-custom { grid-column: 1 / -1; text-align: center; border-top: 1px solid var(--line); margin-top: 2px; }

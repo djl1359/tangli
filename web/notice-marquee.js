@@ -43,7 +43,36 @@
     root.classList.toggle("paused", !!paused);
   }
 
+  // 桌面模式下鼠标事件由 C# 助手模拟投递，浏览器不会生成 mouseenter /
+  // mouseleave，文字自己滚到光标下也不会触发新事件。这里按坐标判断悬停，
+  // 并在提醒可见期间逐帧复核，两种模式行为一致。
+  let hovered = false;
+  let hoverPoint = null;
+  let raf = 0;
+  function insideMarquee(point) {
+    if (!point) return false;
+    const r = track.getBoundingClientRect();
+    const c = root.getBoundingClientRect();
+    return point.x >= Math.max(r.left, c.left) && point.x <= Math.min(r.right, c.right) &&
+      point.y >= c.top && point.y <= c.bottom;
+  }
+  function syncHover() {
+    const inside = insideMarquee(hoverPoint);
+    if (inside === hovered) return;
+    hovered = inside;
+    setPaused(inside);
+  }
+  function tick() {
+    raf = 0;
+    if (root.classList.contains("hidden")) return;
+    syncHover();
+    raf = requestAnimationFrame(tick);
+  }
+  function startTick() { if (!raf) raf = requestAnimationFrame(tick); }
+
   function hide() {
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    hovered = false;
     track.classList.remove("run");
     setPaused(false);
     track.textContent = "";
@@ -57,17 +86,28 @@
     track.textContent = String(text || m.text || "").slice(0, 200);
     root.classList.remove("hidden");
     // 若鼠标仍在文字上，新提醒从暂停状态开始，移开后立即继续。
-    setPaused(track.matches(":hover"));
+    hovered = false;
+    syncHover();
     // 强制重排以重启动画，保证每次提醒都完整播放 5 次
     void track.offsetWidth;
     track.classList.add("run");
+    startTick();
     return { repeats: m.repeats, durationMs: m.durationMs, totalMs: m.repeats * m.durationMs };
   }
 
   track.addEventListener("animationend", hide);
-  // 悬停暂停滚动，移开继续；不改动动画本身的重复次数与时长。
-  track.addEventListener("mouseenter", () => setPaused(true));
-  track.addEventListener("mouseleave", () => setPaused(false));
+  // 保留原生事件作为即时响应，坐标复核负责桌面模拟事件与滚动文字。
+  track.addEventListener("mouseenter", () => { hovered = true; setPaused(true); });
+  track.addEventListener("mouseleave", () => {
+    if (insideMarquee(hoverPoint)) return;
+    hovered = false;
+    setPaused(false);
+  });
+  window.addEventListener("mousemove", (event) => {
+    hoverPoint = { x: event.clientX, y: event.clientY };
+    syncHover();
+  }, true);
+  window.addEventListener("pointerleave", () => { hoverPoint = null; syncHover(); });
   window.addEventListener("resize", () => {
     if (!root.classList.contains("hidden") && track.textContent) {
       applyModel(localModel(track.textContent));
@@ -83,6 +123,7 @@
     top: root.style.getPropertyValue("--nm-top"),
     running: track.classList.contains("run"),
     paused: track.style.animationPlayState === "paused",
+    hovered: hovered,
     pointerEvents: getComputedStyle(track).pointerEvents,
   }) };
 

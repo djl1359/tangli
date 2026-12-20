@@ -6,7 +6,7 @@ const path = require("node:path");
 const Module = require("node:module");
 
 const root = path.resolve(__dirname, "..");
-const profile = path.join(root, "dist", "notice-marquee-smoke-profile");
+const profile = path.join(root, "dist", "notice-marquee-smoke-profile-" + Date.now() + "-" + process.pid);
 const result = path.join(root, "dist", "notice-marquee-smoke.json");
 fs.mkdirSync(profile, { recursive: true });
 electron.app.setPath("appData", profile);
@@ -68,6 +68,19 @@ app.whenReady().then(() => {
           trackPointerEvents: getComputedStyle(track).pointerEvents };
       })()\`);
 
+      const desktopHover = await win.webContents.executeJavaScript(\`(() => {
+        const root = document.getElementById('notice-marquee');
+        const track = document.getElementById('notice-marquee-text');
+        const r = track.getBoundingClientRect(), c = root.getBoundingClientRect();
+        const x = Math.max(r.left, c.left) + Math.min(4, Math.max(0, (Math.min(r.right, c.right) - Math.max(r.left, c.left)) / 2));
+        const y = c.top + c.height / 2;
+        window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: y }));
+        const inside = window.noticeMarquee.state();
+        window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 2, clientY: 2 }));
+        const outside = window.noticeMarquee.state();
+        return { inside, outside };
+      })()\`);
+
       await win.webContents.executeJavaScript(
         'document.getElementById("notice-marquee-text").dispatchEvent(new AnimationEvent("animationend", { bubbles: true }))');
       await new Promise((r) => setTimeout(r, 150));
@@ -75,7 +88,7 @@ app.whenReady().then(() => {
 
       const expected = {
         model: { width: model.width, left: model.left, top: model.top, repeats: model.repeats, totalMs: model.totalMs },
-        state, css, hover, afterVisible: after.visible,
+        state, css, hover, desktopHover, afterVisible: after.visible,
       };
       const pass = state.visible === true &&
         state.text.indexOf('微信有新消息') >= 0 &&
@@ -91,6 +104,8 @@ app.whenReady().then(() => {
         hover.paused.paused === true && hover.computedPaused === 'paused' && hover.pausedClassOn === true &&
         hover.resumed.paused === false && hover.computedResumed === 'running' && hover.pausedClassOff === false &&
         hover.rootPointerEvents === 'none' && hover.trackPointerEvents === 'auto' &&
+        desktopHover.inside.paused === true && desktopHover.inside.hovered === true &&
+        desktopHover.outside.paused === false && desktopHover.outside.hovered === false &&
         after.visible === false;
       if (!pass) throw new Error('notice marquee mismatch: ' + JSON.stringify(expected));
       fs.writeFileSync(${JSON.stringify(result)}, JSON.stringify({ ok: true, expected }, null, 2));

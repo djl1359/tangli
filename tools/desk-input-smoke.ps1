@@ -88,6 +88,12 @@ public static class DeskInput {
     Check(RouteMouse(WM_LBUTTONDOWN,start,0,true,true,true,false,0),true,"editor press");
     Check(RouteMouse(WM_LBUTTONUP,start,0,true,true,true,false,0),true,"editor release");
     ExpectEvents("down 25 40 0|up 25 40 0");
+    // Settings and the marquee stay interactive even over a desktop icon.
+    Check(RouteMouse(WM_MOUSEMOVE,start,0,false,true,true,false,0),false,"control over icon move");
+    ExpectEvents("move 25 40");
+    Check(RouteMouse(WM_LBUTTONDOWN,start,0,false,true,true,false,0),true,"control over icon press");
+    Check(RouteMouse(WM_LBUTTONUP,start,0,false,true,true,false,0),true,"control over icon release");
+    ExpectEvents("down 25 40 0|up 25 40 0");
     Check(RouteMouse(WM_LBUTTONDOWN,start,0,true,false,false,false,0),true,"hidden icons");
     Check(RouteMouse(WM_LBUTTONUP,far,1,false,false,true,false,0),true,"cancel across screens");
     ExpectEvents("down 25 40 0|cancel 25 40 0");

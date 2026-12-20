@@ -383,8 +383,11 @@ internal static class DeskInput {
         Math.Abs(p.x - leftStart.x) >= dragX || Math.Abs(p.y - leftStart.y) >= dragY)) left = Route.Shell;
     if (msg == WM_LBUTTONDOWN) {
       leftStart = p; leftScreen = screen;
-      if (!water || right != Route.Idle || (shellVisible && modifier)) left = Route.Shell;
-      else if (control || !shellVisible) left = Route.Pond;
+      // A registered control (settings panel, pond menu, marquee) always
+      // belongs to the pond, even when it overlaps a desktop icon.
+      if (control) left = Route.Pond;
+      else if (!water || right != Route.Idle || (shellVisible && modifier)) left = Route.Shell;
+      else if (!shellVisible) left = Route.Pond;
       else {
         left = Route.Tap;
         dragX = Math.Max(1, GetSystemMetrics(68)); // SM_CXDRAG / SM_CYDRAG
@@ -398,7 +401,7 @@ internal static class DeskInput {
       Route owner = left; left = Route.Idle;
       if (owner == Route.Tap) Button("tap", leftStart, 0);
       if (owner == Route.Pond) {
-        if (water && screen == leftScreen) Button("up", p, 0);
+        if ((water || control) && screen == leftScreen) Button("up", p, 0);
         else Button("cancel", leftStart, 0);
       }
       return owner == Route.Pond;
@@ -415,7 +418,8 @@ internal static class DeskInput {
       else if (owner == Route.Pond) Button("cancel", rightStart, 2);
       return owner == Route.Pond;
     }
-    if (!water || left == Route.Tap || left == Route.Shell || right == Route.Shell ||
+    // Move/wheel events must also reach controls drawn over desktop icons.
+    if ((!water && !control) || left == Route.Tap || left == Route.Shell || right == Route.Shell ||
         (left == Route.Pond && leftScreen != screen)) { LeavePond(); return false; }
     overPond = true;
     if (msg == WM_MOUSEMOVE) {

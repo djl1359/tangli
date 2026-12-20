@@ -6,7 +6,7 @@ const path = require("node:path");
 const Module = require("node:module");
 
 const root = path.resolve(__dirname, "..");
-const profile = path.join(root, "dist", "notice-settings-smoke-profile");
+const profile = path.join(root, "dist", "notice-settings-smoke-profile-" + Date.now() + "-" + process.pid);
 const result = path.join(root, "dist", "notice-settings-smoke.json");
 fs.mkdirSync(profile, { recursive: true });
 electron.app.setPath("appData", profile);

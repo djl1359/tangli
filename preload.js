@@ -4,29 +4,48 @@ const { contextBridge, ipcRenderer } = require("electron");
 // Report normalized rectangles so the main process can map each monitor's DPI.
 let stopDeskRegions;
 let dragRegions = [];
+let reportControls = null;
+const extraControls = new Set();
 // The page reports where the people are so desktop mode routes them as
 // draggable (down/move/up) regions even while system icons are visible.
+// Transient popups (desktop-mode select/color pickers) register here too so
+// their clicks are never mistaken for desktop-icon gestures.
 contextBridge.exposeInMainWorld("pondDeskBridge", {
   setDragRegions: (json) => {
     try { dragRegions = JSON.parse(json); } catch (_) { dragRegions = []; }
     reportControls?.();
   },
+  addControl: (el) => {
+    if (!el || typeof el.getBoundingClientRect !== "function") return;
+    extraControls.add(el);
+    reportControls?.();
+  },
+  removeControl: (el) => {
+    if (!extraControls.delete(el)) return;
+    reportControls?.();
+  },
 });
 
-let reportControls = null;
 ipcRenderer.on("wallpaper:track-controls", (_event, enabled) => {
   stopDeskRegions?.();
   stopDeskRegions = null;
   reportControls = null;
+  extraControls.clear();
   if (!enabled) return;
-  const controls = document.querySelectorAll("#journal, #demo-menu, #menu, .overlay");
+  const controls = document.querySelectorAll("#journal, #demo-menu, #menu, .overlay, #notice-marquee");
   let last = "";
   function report() {
     if (!innerWidth || !innerHeight) return;
     const regions = [];
-    for (const el of controls) {
+    const visible = [...controls, ...extraControls];
+    for (const el of visible) {
       const r = el.getBoundingClientRect();
       if (r.width && r.height) regions.push([r.left / innerWidth, r.top / innerHeight, r.right / innerWidth, r.bottom / innerHeight]);
+      // Popups can grow after opening; keep their region in sync.
+      if (extraControls.has(el)) {
+        resize.observe(el);
+        mutations.observe(el, { attributes: true });
+      }
     }
     // People must route as full down/move/up so they can be dragged to a leaf.
     for (const r of dragRegions) regions.push(r);
@@ -109,4 +128,7 @@ contextBridge.exposeInMainWorld("scenePreview", {
 contextBridge.exposeInMainWorld("desktopTools", {
   open: (action) => ipcRenderer.send("desktop-tools:open", action),
   editTask: () => ipcRenderer.invoke("journal:edit"),
+  // Desktop mode cannot deliver real keystrokes to the wallpaper window, so
+  // text fields are edited in a small focused window instead.
+  prompt: (options) => ipcRenderer.invoke("desktop-tools:prompt", options),
 });

@@ -1,6 +1,6 @@
 {
   "version": "1.4.22",
-  "fingerprint": "00972298f2fc6a188c9d015ad7dd273f2e094bec5b184d7fce9b035247414579",
+  "fingerprint": "6943ea219240873246e10e5c564bbc7c43ca016ac9489657659004b73b04973c",
   "watched": [
     "desk-input.cs",
     "main.js",
@@ -133,5 +133,5 @@
       "at": "2026-12-20T11:04:38.296Z"
     }
   ],
-  "updatedAt": "2026-12-20T11:14:34.017Z"
+  "updatedAt": "2026-12-20T13:58:50.309Z"
 }
