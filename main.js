@@ -23,7 +23,10 @@ const { parseNoticeLine, noticeMessage, createNoticeGovernor } = require("./noti
 const { buildMarqueeModel } = require("./notice-marquee");
 const { normalizeSettings: normalizeNoticeSettings, isSourceEnabled, marqueeConfig, publicSettings: publicNoticeSettings } = require("./notice-settings");
 const { parseWatchLine, diffSummaries, wechatMessage, createFlashGovernor } = require("./wechat-notify");
+const { parseTrayLine, createTrayDetector } = require("./wechat-tray");
+const { createUnreadReminder, unreadText } = require("./unread-reminder");
 const { normalizeSettings: normalizeWechatSettings, publicSettings: publicWechatSettings } = require("./wechat-settings");
+const { previews: timePreviews } = require("./web/pond-light");
 
 app.setName("塘里");
 const testUserData = process.env.TANGLI_TEST_MODE === "1" && process.env.TANGLI_TEST_USER_DATA;
@@ -47,14 +50,30 @@ let noticeRetry = null;
 let noticeEnabled = true;
 let wechatWatcher = null;
 let wechatRetry = null;
+let wechatTrayWatcher = null;
+let wechatTrayRetry = null;
 let wechatSummarySnapshot = [];
 let wechatUiaBusy = false;
 const wechatFlashGovernor = createFlashGovernor();
+const wechatTrayDetector = createTrayDetector();
 const wechatSettingsPath = path.join(app.getPath("userData"), "wechat-settings.json");
 let wechatSettings = loadWechatSettings();
 const noticeSettingsPath = path.join(app.getPath("userData"), "notice-settings.json");
 let noticeSettings = loadNoticeSettings();
 const noticeGovernor = createNoticeGovernor();
+// 已读去抖：托盘图标闪动时不误判为「已读」；可用环境变量缩短以便烟测。
+const unreadClearDelay = Number(process.env.TANGLI_UNREAD_CLEAR_DELAY_MS);
+const unreadReminder = createUnreadReminder({
+  clearDelayMs: Number.isFinite(unreadClearDelay) && unreadClearDelay >= 0 ? unreadClearDelay : 2500,
+});
+let unreadExpireTimer = null;
+let unreadRestoreTimer = null;
+// 通知中心未读计数快照：只有 count 增加才算「新消息」，减少/归零是已读。
+const noticeUnreadCounts = new Map();
+let wechatTrayBaseline = null;   // 静默态图标哈希
+let wechatTrayBaselineName = "";
+let wechatTrayLastHash = null;   // 上一次图标态：变化且非静默即有新消息
+let wechatTrayLastName = "";
 let musicState = { available: false, playing: false };
 const musicMonitor = createMusicMonitor();
 let rhythmEnabled = false;
@@ -88,7 +107,7 @@ const loginArgument = "--tangli-login";
 const previewChoices = {
   weather: ["auto", "clear", "wind", "rain", "snow", "drizzle"],
   season: ["auto", "spring", "summer", "autumn", "winter"],
-  time: ["auto", "dawn", "noon", "dusk", "night", "fast"],
+  time: timePreviews.map(([id]) => id),
   moon: ["auto", "crescent", "first", "full", "last", "waning"],
   music: ["auto", "show", "ring", "lotus", "heart", "double", "spiral"],
   interaction: ["auto", "show", ...duetMoves],
@@ -248,7 +267,7 @@ function onDesktopIconsToggled(state) {
   publishNoticeMarquee(DESKTOP_ICONS_HIDDEN_NOTICE, "desktop");
 }
 
-function publishNoticeMarquee(text, source = "desktop", force = false) {
+function publishNoticeMarquee(text, source = "desktop", force = false, options) {
   const label = String(text || "").trim().slice(0, 200);
   if (!label) return null;
   if (!force && !isSourceEnabled(noticeSettings, source)) return null;
@@ -256,8 +275,76 @@ function publishNoticeMarquee(text, source = "desktop", force = false) {
   try { size = screen.getPrimaryDisplay().size || size; } catch (_) { /* Headless */ }
   const model = buildMarqueeModel({ text: label, screenWidth: size.width, screenHeight: size.height,
     config: marqueeConfig(noticeSettings) });
-  broadcast("wallpaper:notice-marquee", { text: label, model });
+  const payload = { text: label, model };
+  // 未读持续提醒：渲染端无限循环，直到忽略 / 已读 / 超时。
+  if (options && options.persistent) {
+    payload.persistent = true;
+    payload.source = options.source || source;
+    payload.key = options.key;
+  }
+  broadcast("wallpaper:notice-marquee", payload);
+  // 一次性提醒（预览、桌面反馈）会覆盖未读持续提醒，播完后自动恢复。
+  if (!(options && options.persistent) && unreadReminder.active().length) {
+    scheduleUnreadRestore(model.totalMs + 150);
+  }
   return model;
+}
+
+function scheduleUnreadRestore(delay) {
+  if (unreadRestoreTimer) clearTimeout(unreadRestoreTimer);
+  unreadRestoreTimer = setTimeout(() => {
+    unreadRestoreTimer = null;
+    const active = unreadReminder.active().filter((s) => isSourceEnabled(noticeSettings, s));
+    if (active.length) publishUnreadReminder(active[0]);
+  }, delay);
+}
+
+// 有未读就一直提醒；忽略、已读信号或超时才结束。多来源同时未读时轮流显示
+// 最先活跃的一条，结束一条后自动切到下一条。
+function publishUnreadReminder(source, text) {
+  const src = String(source || "system");
+  const label = text || unreadText(src);
+  if (!isSourceEnabled(noticeSettings, src)) return false;
+  if (unreadRestoreTimer) { clearTimeout(unreadRestoreTimer); unreadRestoreTimer = null; }
+  const generation = unreadReminder.state()[src]?.generation ?? 0;
+  return !!publishNoticeMarquee(label, src, false, { persistent: true, source: src, key: generation });
+}
+
+function onUnreadSignal(source, unread, fresh) {
+  const result = unreadReminder.observe(source, !!unread, Date.now(), { fresh: !!fresh });
+  if (result.started) { publishUnreadReminder(result.source); return; }
+  if (result.stopped) endUnreadReminder(result.source);
+}
+
+function endUnreadReminder(source, text) {
+  const rest = unreadReminder.active();
+  if (rest.length) { publishUnreadReminder(rest[0], text); return; }
+  broadcast("wallpaper:notice-marquee-hide", { source: String(source || ""), reason: text || "read" });
+}
+
+function ignoreUnreadReminder(source) {
+  const result = unreadReminder.ignore(source, Date.now());
+  if (result.stopped) endUnreadReminder(result.source);
+  return result.stopped;
+}
+
+// 设置变更后重算：被关闭的来源立即停止，其余继续提醒。
+function reconcileUnreadReminders() {
+  const allowed = unreadReminder.active().filter((s) => noticeEnabled && isSourceEnabled(noticeSettings, s));
+  for (const s of unreadReminder.active()) {
+    if (!allowed.includes(s)) unreadReminder.ignore(s, Date.now());
+  }
+  if (allowed.length) publishUnreadReminder(allowed[0]);
+  else broadcast("wallpaper:notice-marquee-hide", { source: "", reason: "settings" });
+}
+
+function startUnreadExpiry() {
+  if (unreadExpireTimer) return;
+  unreadExpireTimer = setInterval(() => {
+    for (const source of unreadReminder.expire(Date.now())) {
+      endUnreadReminder(source, "timeout");
+    }
+  }, 1000);
 }
 
 function startNoticeWatcher() {
@@ -278,7 +365,25 @@ function startNoticeWatcher() {
     while ((index = buffer.indexOf("\n")) >= 0) {
       const line = buffer.slice(0, index).trim(); buffer = buffer.slice(index + 1);
       const notice = parseNoticeLine(line);
-      if (!notice || !noticeGovernor.accept(notice, Date.now())) continue;
+      if (!notice) continue;
+      // 未读快照是状态而非事件，不经限流，直接驱动持续提醒。
+      if (notice.channel === "unread") {
+        // 未读快照只在数量变化时上报：增加=新消息（忽略后也要重新提醒），
+        // 减少/归零=已读，不重启提醒。
+        const key = notice.app || notice.source;
+        const prev = noticeUnreadCounts.get(key) || 0;
+        noticeUnreadCounts.set(key, notice.count);
+        onUnreadSignal(notice.source, notice.count > 0, notice.count > prev);
+        continue;
+      }
+      if (!noticeGovernor.accept(notice, Date.now())) continue;
+      // 具体通知 / 降级变更 → 标记该来源有未读，由状态机统一播报，
+      // 避免一次性走马灯与持续提醒互相打断。
+      if (notice.channel === "winrt" || notice.channel === "db") {
+        // 具体新通知 / 数据库变更都是「有新消息」，即使本轮已忽略也重新提醒。
+        onUnreadSignal(notice.source, true, true);
+        continue;
+      }
       publishNoticeMarquee(noticeMessage(notice), notice.source);
     }
   });
@@ -294,6 +399,7 @@ function startNoticeWatcher() {
 
 function stopNoticeWatcher() {
   if (noticeRetry) { clearTimeout(noticeRetry); noticeRetry = null; }
+  noticeUnreadCounts.clear();
   const proc = noticeWatcher;
   noticeWatcher = null;
   if (proc) { try { proc.kill(); } catch (_) { /* Already stopped. */ } }
@@ -305,15 +411,18 @@ function psExe() {
 
 // ---- WeChat reminders: layer A (taskbar flash) + layer B (UIA summary, optional) ----
 function wechatEnabled() {
-  return !!wechatSettings.enabled && isSourceEnabled(noticeSettings, "wechat");
+  // 通知走马灯总开关关闭时，微信各层监听器也不应启动。
+  return !!noticeEnabled && !!wechatSettings.enabled && isSourceEnabled(noticeSettings, "wechat");
 }
 
 function syncWechatWatcher() {
   if (applicationQuitting || !wechatEnabled() || process.platform !== "win32") {
     stopWechatWatcher();
+    stopWechatTrayWatcher();
     return;
   }
   startWechatWatcher();
+  startWechatTrayWatcher();
 }
 
 function startWechatWatcher() {
@@ -354,11 +463,76 @@ function stopWechatWatcher() {
   if (proc) { try { proc.kill(); } catch (_) { /* Already stopped. */ } }
 }
 
+// Layer A2: system tray icon state (unread badge / "has message" glyph).
+// Runs alongside the taskbar-flash watcher; either channel can fire the marquee.
+function startWechatTrayWatcher() {
+  if (applicationQuitting || !wechatEnabled() || wechatTrayWatcher || wechatTrayRetry || process.platform !== "win32") return;
+  const script = path.join(__dirname, "wechat-tray-watch.ps1");
+  if (!fs.existsSync(script)) return;
+  const proc = spawn(psExe(), ["-NoProfile", "-NonInteractive", "-File", script],
+    { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+  wechatTrayWatcher = proc;
+  let buffer = "";
+  proc.stdout.setEncoding("utf8");
+  proc.stdout.on("data", (chunk) => {
+    if (wechatTrayWatcher !== proc) return;
+    buffer += chunk;
+    let index;
+    while ((index = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, index).trim(); buffer = buffer.slice(index + 1);
+      const event = parseTrayLine(line);
+      if (!event || event.channel !== "tray") continue;
+      // 首个稳定态为静默基线；之后图标偏离基线即微信有未读，恢复即已读。
+      if (wechatTrayBaseline === null) {
+        wechatTrayBaseline = event.hash;
+        wechatTrayBaselineName = event.name;
+      }
+      const unread = event.hash !== wechatTrayBaseline || event.name !== wechatTrayBaselineName;
+      const changed = event.hash !== wechatTrayLastHash || event.name !== wechatTrayLastName;
+      wechatTrayLastHash = event.hash;
+      wechatTrayLastName = event.name;
+      // 图标态变化且非静默 = 有新消息；相同状态重复上报不重启提醒。
+      onUnreadSignal("wechat", unread, unread && changed);
+      if (!wechatTrayDetector.sample(event, Date.now())) continue;
+      onWechatFlash(event);
+    }
+  });
+  proc.on("error", () => {});
+  proc.on("close", () => {
+    if (wechatTrayWatcher !== proc) return;
+    wechatTrayWatcher = null;
+    wechatTrayDetector.reset();
+    wechatTrayBaseline = null;
+    wechatTrayBaselineName = "";
+    wechatTrayLastHash = null;
+    wechatTrayLastName = "";
+    if (!applicationQuitting && wechatEnabled()) {
+      wechatTrayRetry = setTimeout(() => { wechatTrayRetry = null; startWechatTrayWatcher(); }, 20000);
+    }
+  });
+}
+
+function stopWechatTrayWatcher() {
+  if (wechatTrayRetry) { clearTimeout(wechatTrayRetry); wechatTrayRetry = null; }
+  const proc = wechatTrayWatcher;
+  wechatTrayWatcher = null;
+  wechatTrayDetector.reset();
+  wechatTrayBaseline = null;
+  wechatTrayBaselineName = "";
+  wechatTrayLastHash = null;
+  wechatTrayLastName = "";
+  if (proc) { try { proc.kill(); } catch (_) { /* Already stopped. */ } }
+}
+
 // Layer B: on each confirmed flash, run the one-shot UIA reader and diff the snapshot.
 function onWechatFlash(event) {
   if (!wechatEnabled()) return;
+  // 任务栏闪烁同样代表「微信有新未读」，按新消息登记（忽略后也会重新提醒）；
+  // 再由状态机统一驱动持续提醒，这里只用 UIA 摘要补充文案。
+  onUnreadSignal("wechat", true, true);
+  if (!unreadReminder.isActive("wechat")) return;
   if (!wechatSettings.detail || wechatUiaBusy) {
-    publishNoticeMarquee("微信有新消息", "wechat");
+    publishUnreadReminder("wechat");
     return;
   }
   readWechatSummary();
@@ -367,7 +541,7 @@ function onWechatFlash(event) {
 function readWechatSummary() {
   if (wechatUiaBusy) return;
   const script = path.join(__dirname, "wechat-uia.ps1");
-  if (!fs.existsSync(script)) { publishNoticeMarquee("微信有新消息", "wechat"); return; }
+  if (!fs.existsSync(script)) { if (unreadReminder.isActive("wechat")) publishUnreadReminder("wechat"); return; }
   wechatUiaBusy = true;
   const proc = spawn(psExe(), ["-NoProfile", "-NonInteractive", "-File", script, "-MaxRows", "20"],
     { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
@@ -381,9 +555,9 @@ function readWechatSummary() {
     const changed = diffSummaries(wechatSummarySnapshot, rows);
     if (changed.length) {
       wechatSummarySnapshot = rows;
-      publishNoticeMarquee(wechatMessage(changed, { detail: true }), "wechat");
-    } else if (fallback) {
-      publishNoticeMarquee("微信有新消息", "wechat");
+      if (unreadReminder.isActive("wechat")) publishUnreadReminder("wechat", wechatMessage(changed, { detail: true }));
+    } else if (fallback && unreadReminder.isActive("wechat")) {
+      publishUnreadReminder("wechat");
     }
   };
   proc.stdout.setEncoding("utf8");
@@ -501,6 +675,7 @@ function saveNoticeSettings(value) {
   } catch (err) { /* Settings still apply for this session. */ }
   if (noticeEnabled) startNoticeWatcher(); else stopNoticeWatcher();
   syncWechatWatcher();
+  reconcileUnreadReminders();
   refreshTrayMenu();
   broadcast("wallpaper:notice-settings", publicNoticeSettings(noticeSettings));
   return publicNoticeSettings(noticeSettings);
@@ -1072,10 +1247,12 @@ function openUpdateCenter() {
     return;
   }
   updateCenterWindow = new BrowserWindow({
-    width: 500, height: 470, resizable: false, minimizable: false, maximizable: false,
-    // 隐藏系统标题栏：页面 .head 已自绘标题区（logo + 标题 + 关闭按钮），
-    // 去掉系统白条后与圆角卡片风格统一；关闭仍可用自绘的 × 与「关闭」按钮。
-    frame: false, autoHideMenuBar: true, center: true, backgroundColor: "#fbf8f0",
+    width: 500, height: 360, resizable: false, minimizable: false, maximizable: false,
+    // 隐藏系统标题栏：页面 .head 已自绘标题区（logo + 标题 + 关闭按钮）。
+    // 透明窗口让整个窗口只剩中间的圆角卡片，去掉外层渐变底与方形边框；
+    // 页面会把卡片实际尺寸通过 update-center:resize 报回来，窗口据此自适应。
+    frame: false, transparent: true, backgroundColor: "#00000000",
+    autoHideMenuBar: true, center: true, show: false,
     title: "塘里 · 检查更新",
     webPreferences: { preload: path.join(__dirname, "update-center-preload.js"), sandbox: true,
       contextIsolation: true, nodeIntegration: false },
@@ -1084,6 +1261,14 @@ function openUpdateCenter() {
   updateCenterWindow.webContents.on("will-navigate", (e, url) => {
     if (!url.startsWith("file://")) e.preventDefault();
   });
+  // 透明窗口先隐藏，等首帧/页面就绪后再显示，避免闪出空白矩形。
+  const revealUpdateCenter = () => {
+    if (updateCenterWindow && !updateCenterWindow.isDestroyed() && !updateCenterWindow.isVisible()) {
+      updateCenterWindow.show();
+    }
+  };
+  updateCenterWindow.once("ready-to-show", revealUpdateCenter);
+  updateCenterWindow.webContents.once("did-finish-load", revealUpdateCenter);
   updateCenterWindow.once("closed", () => { updateCenterWindow = null; updateCenterModel = null; });
   updateCenterWindow.loadFile(path.join(__dirname, "web", "update-center.html")).catch((error) => {
     logWallpaperError(error);
@@ -1091,9 +1276,25 @@ function openUpdateCenter() {
   });
 }
 
+// 让无边框透明窗口的外形始终贴合圆角卡片（含阴影留白），并随内容变化自适应。
+// 以窗口中心为锚调整尺寸，用户拖动过窗口后也不会被重新拉回屏幕中央。
+function resizeUpdateCenter(event, width, height) {
+  const win = updateCenterWindow;
+  if (!win || win.isDestroyed() || event.sender !== win.webContents) return;
+  const w = Math.max(320, Math.min(900, Math.round(Number(width) || 0)));
+  const h = Math.max(180, Math.min(800, Math.round(Number(height) || 0)));
+  const bounds = win.getBounds();
+  if (bounds.width === w && bounds.height === h) return;
+  win.setBounds({
+    x: bounds.x + Math.round((bounds.width - w) / 2),
+    y: bounds.y + Math.round((bounds.height - h) / 2),
+    width: w, height: h,
+  });
+}
+
 async function checkUpdates(interactive = false) {
   if (localPreview) {
-    if (interactive) await dialog.showMessageBox({ message: "鱼卡验收版使用独立数据，暂不检查正式版更新。" });
+    if (interactive) await dialog.showMessageBox({ message: "本地验收版使用独立数据，暂不检查正式版更新。" });
     return;
   }
   if (updatePhase === "ready") { if (interactive) await offerInstall(); return; }
@@ -1810,6 +2011,7 @@ ipcMain.handle("wallpaper:toggle", () => toggleWallpaper());
 ipcMain.handle("wallpaper:state", () => ({ on: wallpaperOn }));
 ipcMain.handle("update:check", () => { openUpdateCenter(); return true; });
 ipcMain.handle("update-center:open", () => { openUpdateCenter(); return true; });
+ipcMain.on("update-center:resize", resizeUpdateCenter);
 ipcMain.handle("update-center:versions", async () => {
   try {
     const model = await buildUpdateCenterVersions();
@@ -1848,6 +2050,11 @@ ipcMain.handle("notice:settings:preview", (event) => {
   if (!fromPond(event)) return false;
   return !!publishNoticeMarquee("走马灯消息设置 · 效果预览", "desktop", true);
 });
+// 点击走马灯消息 → 忽略本轮未读，立即停止持续提醒。
+ipcMain.handle("notice:unread:ignore", (event, source) => {
+  if (!fromPond(event)) return false;
+  return !!ignoreUnreadReminder(String(source || ""));
+});
 ipcMain.handle("wechat:settings:get", () => publicWechatSettings(wechatSettings));
 ipcMain.handle("wechat:settings:set", (event, value) => {
   if (!fromPond(event)) return publicWechatSettings(wechatSettings);
@@ -1869,8 +2076,8 @@ ipcMain.handle("music:rhythm-enabled", (event, enabled) => {
 });
 ipcMain.handle("scene:preview-state", () => ({ ...previewState }));
 function updateDockTime() {
-  const previewHours = { dawn: 7, noon: 12, dusk: 18, night: 23 };
-  dockTools?.updateHour(previewHours[previewState.time] ?? pondHour);
+  const preview = timePreviews.find(([id]) => id === previewState.time);
+  dockTools?.updateHour(preview?.[2] ?? pondHour);
 }
 
 function fromPond(event) {
@@ -2037,6 +2244,7 @@ app.whenReady().then(() => {
     updateInterval = setInterval(() => checkUpdates(false), 6 * 60 * 60 * 1000);
   }
   setTimeout(() => { sweepPortableLeftovers().catch(() => {}); }, 8000);
+  startUnreadExpiry();
   setTimeout(() => { startNoticeWatcher(); syncWechatWatcher(); }, 3000);
 });
 
@@ -2047,9 +2255,11 @@ app.on("before-quit", () => {
   if (updateStartupTimer) clearTimeout(updateStartupTimer);
   if (updateInterval) clearInterval(updateInterval);
   if (trayMonitor) clearInterval(trayMonitor);
+  if (unreadExpireTimer) clearInterval(unreadExpireTimer);
   stopMusicWatcher();
   stopNoticeWatcher();
   stopWechatWatcher();
+  stopWechatTrayWatcher();
   unregisterWallpaperHotkey();
   detachSync();
 });

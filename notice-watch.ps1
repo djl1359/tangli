@@ -1,8 +1,17 @@
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+
+# stdout is a pipe when launched by the app; flush every line or the main
+# process would never see the unread state changes.
+function Emit($line) {
+    [Console]::WriteLine($line)
+    [Console]::Out.Flush()
+}
 
 # Notification watcher for the pond wallpaper.
 # stdout protocol (one line per event):
 #   winrt|<appId>|<title>|<body>   a concrete Windows notification
+#   unread|<appId>|<count>         current unread snapshot per app; 0 = read/cleared
 #   db|<stamp>                     notification database changed (fallback mode)
 #   unavailable                    no usable source
 #
@@ -55,18 +64,23 @@ $ctx = Try-WinRtListener
 
 if ($null -ne $ctx) {
     # Best path: real notifications with app identity.
-    [Console]::WriteLine('ready|winrt')
+    Emit 'ready|winrt'
+    $clean = { param($s) ([string]$s).Replace("`r", ' ').Replace("`n", ' ').Replace('|', ' ') }
     $seen = New-Object 'System.Collections.Generic.HashSet[string]'
+    $prevCounts = @{}
     $first = $true
     while ($true) {
         $list = Get-WinRtNotifications $ctx
         $fresh = New-Object 'System.Collections.Generic.HashSet[string]'
+        $counts = @{}
         foreach ($n in $list) {
             $id = [string]$n.Id
             if ($id) { [void]$fresh.Add($id) }
-            if ($first -or -not $id -or $seen.Contains($id)) { continue }
             $app = ''
             try { $app = [string]$n.AppInfo.PackageFamilyName } catch { }
+            $key = if ($app) { $app } else { '_unknown' }
+            if ($counts.ContainsKey($key)) { $counts[$key] = $counts[$key] + 1 } else { $counts[$key] = 1 }
+            if ($first -or -not $id -or $seen.Contains($id)) { continue }
             $title = ''
             $body = ''
             try {
@@ -78,9 +92,19 @@ if ($null -ne $ctx) {
                     }
                 }
             } catch { }
-            $clean = { param($s) ([string]$s).Replace("`r", ' ').Replace("`n", ' ').Replace('|', ' ') }
-            [Console]::WriteLine('winrt|' + (& $clean $app) + '|' + (& $clean $title) + '|' + (& $clean $body))
+            Emit ('winrt|' + (& $clean $app) + '|' + (& $clean $title) + '|' + (& $clean $body))
         }
+        # Emit unread snapshot diffs for both new and cleared (read) notifications.
+        $allKeys = @($counts.Keys) + @($prevCounts.Keys) | Select-Object -Unique
+        foreach ($k in $allKeys) {
+            $c = if ($counts.ContainsKey($k)) { [int]$counts[$k] } else { 0 }
+            $p = if ($prevCounts.ContainsKey($k)) { [int]$prevCounts[$k] } else { 0 }
+            if ($c -ne $p) {
+                $appOut = if ($k -eq '_unknown') { '' } else { [string]$k }
+                Emit ('unread|' + (& $clean $appOut) + '|' + $c)
+            }
+        }
+        $prevCounts = $counts
         $seen = $fresh
         $first = $false
         Start-Sleep -Milliseconds 1200
@@ -88,17 +112,20 @@ if ($null -ne $ctx) {
 } elseif (Test-Path -LiteralPath $dbPath) {
     # Fallback: watch the Windows notification database for changes.
     # Cannot identify the app, so the marquee shows a generic reminder.
-    [Console]::WriteLine('ready|db')
+    Emit 'ready|db'
     $last = Get-DbStamp
     while ($true) {
         $stamp = Get-DbStamp
         if ($stamp -and $stamp -ne $last) {
             $last = $stamp
-            [Console]::WriteLine('db|' + $stamp)
+            Emit ('db|' + $stamp)
+            # Fallback mode cannot tell "read", so only an ignore or the timeout
+            # in the main process ends this reminder.
+            Emit 'unread||1'
         }
         Start-Sleep -Milliseconds 900
     }
 } else {
-    [Console]::WriteLine('unavailable')
+    Emit 'unavailable'
     exit 1
 }

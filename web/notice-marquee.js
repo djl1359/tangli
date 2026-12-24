@@ -49,6 +49,9 @@
   let hovered = false;
   let hoverPoint = null;
   let raf = 0;
+  // 未读持续提醒：无限循环滚动，直到点击忽略或主进程判定已读/超时。
+  let persistent = false;
+  let activeSource = "";
   function insideMarquee(point) {
     if (!point) return false;
     const r = track.getBoundingClientRect();
@@ -73,15 +76,22 @@
   function hide() {
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     hovered = false;
+    persistent = false;
+    activeSource = "";
     track.classList.remove("run");
+    root.classList.remove("persistent");
     setPaused(false);
     track.textContent = "";
     root.classList.add("hidden");
   }
 
-  function show(text, model) {
+  function show(text, model, meta) {
     const m = model && Number.isFinite(model.width) ? model : localModel(String(text || ""));
     applyModel(m);
+    persistent = !!(meta && meta.persistent);
+    activeSource = String((meta && meta.source) || "");
+    root.style.setProperty("--nm-repeats", persistent ? "infinite" : String(m.repeats));
+    root.classList.toggle("persistent", persistent);
     track.classList.remove("run");
     track.textContent = String(text || m.text || "").slice(0, 200);
     root.classList.remove("hidden");
@@ -92,10 +102,12 @@
     void track.offsetWidth;
     track.classList.add("run");
     startTick();
-    return { repeats: m.repeats, durationMs: m.durationMs, totalMs: m.repeats * m.durationMs };
+    return { repeats: persistent ? Infinity : m.repeats, durationMs: m.durationMs,
+      totalMs: persistent ? Infinity : m.repeats * m.durationMs, persistent, source: activeSource };
   }
 
-  track.addEventListener("animationend", hide);
+  // 普通提醒播完 N 次自动收起；未读提醒保持无限循环。
+  track.addEventListener("animationend", () => { if (!persistent) hide(); });
   // 保留原生事件作为即时响应，坐标复核负责桌面模拟事件与滚动文字。
   track.addEventListener("mouseenter", () => { hovered = true; setPaused(true); });
   track.addEventListener("mouseleave", () => {
@@ -114,10 +126,25 @@
     }
   });
 
+  // 点击走马灯消息即忽略本轮未读；主进程广播隐藏给所有窗口。
+  track.addEventListener("click", (event) => {
+    if (!persistent) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const bridge = window.wallpaper;
+    if (bridge && typeof bridge.ignoreNotice === "function") {
+      Promise.resolve(bridge.ignoreNotice(activeSource)).then((ok) => {
+        if (ok !== false) hide();
+      }).catch(() => hide());
+    } else hide();
+  });
+
   window.noticeMarquee = { show, hide, state: () => ({
     visible: !root.classList.contains("hidden"),
     text: track.textContent,
     repeats: Number(root.style.getPropertyValue("--nm-repeats")) || DEFAULTS.repeats,
+    iterationCount: root.style.getPropertyValue("--nm-repeats").trim(),
+    persistent, source: activeSource,
     mask: root.style.getPropertyValue("--nm-mask"),
     width: root.style.getPropertyValue("--nm-width"),
     top: root.style.getPropertyValue("--nm-top"),
@@ -131,7 +158,10 @@
   if (wallpaper && typeof wallpaper.onNoticeMarquee === "function") {
     wallpaper.onNoticeMarquee((payload) => {
       const p = typeof payload === "string" ? { text: payload } : (payload || {});
-      show(p.text, p.model);
+      show(p.text, p.model, p);
     });
+    if (typeof wallpaper.onNoticeMarqueeHide === "function") {
+      wallpaper.onNoticeMarqueeHide(() => hide());
+    }
   }
 })();

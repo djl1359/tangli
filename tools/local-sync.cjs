@@ -32,6 +32,7 @@ const os = require("node:os");
 const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
 const { merge3 } = require("./merge3.cjs");
+const { resolveConflict, transplantUpstreamChanges } = require("./conflict-resolve.cjs");
 
 const root = path.resolve(__dirname, "..");
 const syncDir = path.join(root, ".local-sync");
@@ -45,7 +46,10 @@ const RESULT_PREFIX = "TANGLI_SYNC_RESULT:";
 // 本机已知：子进程退出码 0xC0000409 是误报，stdout 才是可靠信号。
 const FAKE_EXIT = 3221226505;
 const okExit = (r) => r.status === 0 || r.status === FAKE_EXIT;
-const IGNORED_DIRS = new Set(["node_modules", ".git", ".local-sync"]);
+// dist 为构建产物目录：其中的 payload/app.asar 会被 Electron 的 asar 文件系统
+// 当成归档目录解析，三方合并复制本机新增文件时报「ENOENT, not found in ...app.asar」；
+// 且构建产物不属于源码定制，不应进入合并预览或升级前备份。
+const IGNORED_DIRS = new Set(["node_modules", ".git", ".local-sync", "dist"]);
 const IGNORED_FILE_RE = /\.bak(?:-|$)|(?:^|-)smoke\.log$|^verify-.*\.log$/i;
 const VERSION_FILES = new Set(["package.json", "package-lock.json"]);
 const VERSION_MARK = "__LOCAL_VERSION__";
@@ -272,16 +276,28 @@ function diffStat(text) {
   return { add, del };
 }
 
+// git merge-file 不做行尾归一化：本机源码为 CRLF、官方基线为 LF 时，
+// 会把整份文件判成「双方都改过」，产生整文件冲突（升级原版基础因此失败）。
+// 合并前统一归一化为 LF，输出再还原本机行尾风格。
+function normalizeEol(text) {
+  return String(text == null ? "" : text).replace(/\r\n/g, "\n");
+}
+function restoreEol(text, sample) {
+  const out = String(text == null ? "" : text);
+  return String(sample || "").includes("\r\n") ? out.replace(/\r\n/g, "\n").replace(/\n/g, "\r\n") : out;
+}
+
 function threeWayMerge(baseText, localText, upstreamText, label) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tangli-merge-"));
   const a = path.join(tmp, "local");
   const o = path.join(tmp, "base");
   const b = path.join(tmp, "upstream");
   const labels = { local: label + "（本机）", base: label + "（官方基线）", upstream: label + "（官方新版）" };
+  const base = normalizeEol(baseText), local = normalizeEol(localText), upstream = normalizeEol(upstreamText);
   try {
-    fs.writeFileSync(a, localText, "utf8");
-    fs.writeFileSync(o, baseText, "utf8");
-    fs.writeFileSync(b, upstreamText, "utf8");
+    fs.writeFileSync(a, local, "utf8");
+    fs.writeFileSync(o, base, "utf8");
+    fs.writeFileSync(b, upstream, "utf8");
     // 优先用 git merge-file；但源码版从桌面/IDE 启动时 PATH 里不一定有 git，
     // 失败时回退到内置的纯 JS 三方合并，保证「升级原版基础」不依赖外部命令。
     const r = run("git", ["merge-file", "-p", "--diff3",
@@ -290,10 +306,10 @@ function threeWayMerge(baseText, localText, upstreamText, label) {
     if (!r.error && r.status >= 0 && (r.stdout || !r.stderr)) {
       // 不依赖退出码（本机恒为误报码），直接检测冲突标记。
       const count = (r.stdout.match(/^<{7}/gm) || []).length;
-      return { text: r.stdout, conflicts: count > 0, count };
+      return { text: restoreEol(r.stdout, localText), conflicts: count > 0, count };
     }
-    const merged = merge3(baseText, localText, upstreamText, labels);
-    return { text: merged.text, conflicts: merged.conflicts > 0, count: merged.conflicts };
+    const merged = merge3(base, local, upstream, labels);
+    return { text: restoreEol(merged.text, localText), conflicts: merged.conflicts > 0, count: merged.conflicts };
   } finally {
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}
   }
@@ -459,19 +475,30 @@ function buildMerge(state, upstreamDir, upstreamVersion, tag) {
       const managed = VERSION_FILES.has(rel);
       if (managed) { b = normalizeVersionText(b); l = normalizeVersionText(l); u = normalizeVersionText(u); }
       const res = threeWayMerge(b, l, u, rel);
-      let out = managed ? restoreVersionText(res.text, state.localVersion) : res.text;
-      // 仅对白名单里的非功能性文件自动解算冲突，核心源码冲突仍如实上报。
-      const policy = res.conflicts ? conflictPolicy(rel) : "";
-      if (policy === "local") out = managed ? restoreVersionText(l, state.localVersion) : l;
-      if (policy === "upstream") out = managed ? restoreVersionText(u, state.localVersion) : u;
+      let out = res.text;
+      // 冲突解算顺序：白名单策略 → 结构化语义解算 → 官方增量移植。
+      // 核心源码只在解算器明确覆盖的稳定定制点上自动解算，其余仍如实上报冲突。
+      let strategy = "";
+      if (res.conflicts) {
+        const policy = conflictPolicy(rel);
+        if (policy === "local") { out = l; strategy = "按策略保留本机"; }
+        else if (policy === "upstream") { out = u; strategy = "按策略采用官方新版"; }
+        else {
+          const structured = resolveConflict(rel, out);
+          const solved = structured || transplantUpstreamChanges(rel, { base: b, local: l, upstream: u });
+          if (solved && !/^<{7}/m.test(solved.text)) {
+            out = solved.text;
+            strategy = solved.strategy;
+          }
+        }
+      }
+      if (managed) out = restoreVersionText(out, state.localVersion);
       fs.mkdirSync(path.dirname(mp), { recursive: true });
       fs.writeFileSync(mp, out, "utf8");
-      mergedRows.push([rel, res.conflicts
-        ? (policy === "local" ? "按策略保留本机" : policy === "upstream" ? "按策略采用官方新版" : "有冲突")
-        : "自动合并", describe(rel)]);
+      mergedRows.push([rel, res.conflicts ? (strategy || "有冲突") : "自动合并", describe(rel)]);
       if (res.conflicts) {
-        if (policy) {
-          resolved.push({ file: rel, policy, hint: res.count + " 处" });
+        if (strategy) {
+          resolved.push({ file: rel, policy: strategy, hint: res.count + " 处" });
         } else {
           conflicts.push({ file: rel, kind: "内容冲突", hint: res.count + " 处" });
           fs.writeFileSync(path.join(conflictDir, rel.replace(/[\\/]/g, "_") + ".txt"), out, "utf8");
@@ -529,9 +556,10 @@ function buildMerge(state, upstreamDir, upstreamVersion, tag) {
     "## 三、合并结果",
     "",
     "共 " + (upstreamFiles.length + c.added.length) + " 个文件：自动合并 " +
-      mergedRows.filter((r) => r[1] === "自动合并").length + " 个，保留本机新增 " +
+      mergedRows.filter((r) => r[1] === "自动合并").length + " 个，冲突自动解算 " +
+      resolved.length + " 个，保留本机新增 " +
       mergedRows.filter((r) => r[1] === "保留本机新增").length + " 个，官方原样 " +
-      (upstreamFiles.length - mergedRows.filter((r) => r[1] === "自动合并" || r[1] === "采用官方新版").length) + " 个。",
+      (upstreamFiles.length - mergedRows.filter((r) => r[1] === "自动合并" || r[1] === "采用官方新版" || resolved.some((x) => x.file === r[0])).length) + " 个。",
     "",
     table(mergedRows),
     "## 四、冲突详情",
@@ -541,7 +569,7 @@ function buildMerge(state, upstreamDir, upstreamVersion, tag) {
     "## 五、按策略自动解算的冲突",
     "",
     resolved.length ? table([["文件", "策略", "详情"], ...resolved.map((x) => [x.file,
-      x.policy === "local" ? "保留本机版本" : "采用官方新版", x.hint])]) : "_无_",
+      x.policy === "local" ? "保留本机版本" : x.policy === "upstream" ? "采用官方新版" : x.policy, x.hint])]) : "_无_",
     "",
     preserved.length ? "## 六、保留项\n\n以下文件官方已删除或本机缺失，本工具未自动删除，请人工确认：\n\n" + preserved.map((x) => "- `" + x + "`").join("\n") + "\n" : "",
     "应用方式：`node tools/local-sync.cjs sync --version " + upstreamVersion + " --apply`（仅在无冲突时允许）。",

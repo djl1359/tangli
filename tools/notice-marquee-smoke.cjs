@@ -21,7 +21,12 @@ app.whenReady().then(() => {
       startDeskInput = () => {}; stopDeskInput = () => {};
       registerWallpaperHotkey = () => {}; unregisterWallpaperHotkey = () => {};
       balloon = () => {}; writePref = () => {};
-      noticeEnabled = false; stopNoticeWatcher();
+      // 隔离真实监听器：未读持续提醒会覆盖本烟测的预览文案。
+      noticeEnabled = false;
+      startNoticeWatcher = () => {};
+      startWechatWatcher = () => {};
+      startWechatTrayWatcher = () => {};
+      stopNoticeWatcher(); stopWechatWatcher(); stopWechatTrayWatcher();
 
       await new Promise((resolve) => {
         if (win.webContents.isLoading()) win.webContents.once('did-finish-load', resolve);

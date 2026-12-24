@@ -40,9 +40,9 @@ button { cursor: pointer; }
   transition: background 700ms ease;
 }
 #tint.rain { background: radial-gradient(ellipse at 50% 40%, rgba(40, 70, 84, 0.18), rgba(24, 44, 58, 0.36)); }
-#tint.drizzle { background: rgba(190, 198, 190, 0.14); }
-#tint.snow { background: rgba(226, 234, 238, 0.22); }
-#tint.fog { background: rgba(236, 240, 236, 0.28); }
+#tint.drizzle { background: rgba(190, 198, 190, 0.09); }
+#tint.snow { background: rgba(226, 234, 238, 0.15); }
+#tint.fog { background: radial-gradient(ellipse at center, rgba(236, 240, 236, 0.13), rgba(236, 240, 236, 0.29)); }
 #tint.wind { background: rgba(120, 150, 140, 0.06); }
 #tint.clear { background: transparent; }
 
@@ -662,3 +662,25 @@ input[type="range"] { width: 100%; accent-color: var(--teal); }
 }
 .desktop-color-option.selected { box-shadow: 0 0 0 2px var(--teal); }
 .desktop-color-custom { grid-column: 1 / -1; text-align: center; border-top: 1px solid var(--line); margin-top: 2px; }
+
+/* 农历悬停节气提示浮层 */
+.solar-term-tip {
+  position: fixed;
+  z-index: 8;
+  transform: translate(-50%, 0);
+  background: rgba(255, 250, 242, 0.96);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 9px 13px;
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: nowrap;
+  box-shadow: 0 10px 26px rgba(20, 40, 36, 0.2);
+  pointer-events: none;
+}
+.solar-term-tip .st-row { color: var(--ink); }
+.solar-term-tip .st-row.st-current { font-weight: 700; color: var(--teal); }
+
+/* 平铺桌面模式：农历行的透明命中代理（仅用于注册控件区域，不拦截事件） */
+.solar-term-hit { position: fixed; z-index: 0; visibility: hidden; pointer-events: none; }

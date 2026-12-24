@@ -8,17 +8,19 @@
   --teal-soft: #e3f2ee;
   --accent: #2f8f7d;
   --warn: #b5722a;
-  --shadow: 0 24px 70px rgba(24, 46, 42, 0.22);
+  /* 透明窗口只显示卡片本身，阴影收窄到留白范围内，避免被窗口边界硬裁 */
+  --shadow: 0 10px 26px rgba(24, 46, 42, 0.22);
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; overflow: hidden; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: transparent; }
 body {
   display: flex; align-items: center; justify-content: center;
-  padding: 14px;
+  /* 20px 全透明留白：容纳卡片圆角与阴影，窗口其余部分完全透明不可见 */
+  padding: 20px;
   font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
   color: var(--ink);
-  background: linear-gradient(150deg, #cfeae4 0%, #eef6ee 45%, #f6efe0 100%);
+  background: transparent;
   user-select: none;
 }
 .hidden { display: none !important; }

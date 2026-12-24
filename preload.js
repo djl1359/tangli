@@ -76,6 +76,8 @@ contextBridge.exposeInMainWorld("wallpaper", {
   onDockGlass: (cb) => ipcRenderer.on("wallpaper:dock-glass", (_event, value) => cb(value)),
   onNotice: (cb) => ipcRenderer.on("wallpaper:notice", (_event, message) => cb(message)),
   onNoticeMarquee: (cb) => ipcRenderer.on("wallpaper:notice-marquee", (_event, payload) => cb(payload)),
+  onNoticeMarqueeHide: (cb) => ipcRenderer.on("wallpaper:notice-marquee-hide", (_event, payload) => cb(payload)),
+  ignoreNotice: (source) => ipcRenderer.invoke("notice:unread:ignore", source),
   onNoticeSettings: (cb) => ipcRenderer.on("wallpaper:notice-settings", (_event, value) => cb(value)),
   onOpenNoticeSettings: (cb) => ipcRenderer.on("wallpaper:open-notice-settings", () => cb()),
   onChange: (cb) => {

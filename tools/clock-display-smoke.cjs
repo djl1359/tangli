@@ -50,6 +50,7 @@ const hook = `
         centers: rows.map((row) => row.y),
         rows: window.PondClock.formatDisplay(new Date(), "Asia/Shanghai", window.PondClock.readDisplay()),
         display: window.PondClock.readDisplay(),
+        lunarRect: window.Pond.getLunarRect(),
       };
     } finally {
       ctx = previous.ctx; dpr = previous.dpr; W = previous.W; H = previous.H;
@@ -120,6 +121,12 @@ app.whenReady().then(async () => {
       formats: /^\d{4}-\d{2}-\d{2}$/.test(formats.rows.date) && /时/.test(formats.rows.time) &&
         /年/.test(formats.rows.lunar),
       formatsDrawn: formats.date > 100 && formats.time > 100 && formats.lunar > 100,
+      // The lunar hover hit-box must follow the drawn lunar row and disappear
+      // when the lunar row is switched off (used by solar-term-tip.js).
+      lunarRect: !!all.lunarRect && all.lunarRect.left < all.lunarRect.right &&
+        all.lunarRect.right - all.lunarRect.left > 50 && all.lunarRect.top >= 270 &&
+        all.lunarRect.bottom <= 360 && all.lunarRect.cx > 0,
+      lunarRectOff: noLunar.lunarRect === null && none.lunarRect === null,
     };
     const failed = Object.keys(checks).filter((key) => !checks[key]);
     const payload = { ok: failed.length === 0, failed, checks,

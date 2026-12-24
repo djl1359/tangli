@@ -5,6 +5,7 @@
 //
 // stdout 行协议（每行一条）：
 //   winrt|<appId>|<title>|<body>   WinRT 通知监听器读到的具体通知
+//   unread|<appId>|<count>        通知中心当前未读快照（count=0 表示该应用已读清空）
 //   db|<lastWriteTicks>            通知数据库发生变更（降级模式，仅知"有新通知"）
 //   unavailable                    监听器不可用
 
@@ -34,6 +35,13 @@ function parseNoticeLine(line) {
     };
     notice.source = classify(notice);
     return notice;
+  }
+  if (parts[0] === "unread") {
+    // 通知中心当前未读数快照；count 归零即代表该来源的消息已完成已读。
+    const app = (parts[1] || "").slice(0, 160);
+    const raw = Number.parseInt(parts[2] || "0", 10);
+    const count = Number.isFinite(raw) && raw > 0 ? Math.min(raw, 9999) : 0;
+    return { channel: "unread", app, count, source: classify({ app }) };
   }
   if (parts[0] === "db") {
     return { channel: "db", app: "", title: "", body: "", stamp: parts[1] || "", source: "unknown" };

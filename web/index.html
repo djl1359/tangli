@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>塘里</title>
-  <link rel="stylesheet" href="style.css?v=pond-layout3" />
-  <link rel="stylesheet" href="notice-marquee.css?v=notice1" />
+  <link rel="stylesheet" href="style.css?v=pond-layout4" />
+  <link rel="stylesheet" href="notice-marquee.css?v=notice2" />
 </head>
 <body>
   <canvas id="pond"></canvas>
@@ -13,6 +13,7 @@
 
   <div id="hint" class="hint">单击水面投喂 · 点击好兄弟互动 · 右键可以打开菜单</div>
   <div id="tip" class="tip hidden"></div>
+  <div id="solar-term-tip" class="solar-term-tip hidden" aria-live="polite"></div>
   <div id="toast" class="toast hidden"></div>
   <div id="notice-marquee" class="notice-marquee hidden" aria-live="polite">
     <span id="notice-marquee-text" class="nm-track"></span>
@@ -279,7 +280,7 @@
       <div class="gift-entry" hidden>
         <div role="group" aria-label="收鱼">
           <strong>收鱼</strong>
-          <button id="gift-paste" type="button" title="复制整条消息或鱼卡链接，点击直接放养">粘贴并收下</button>
+          <button id="gift-paste" type="button" title="粘贴整条消息或鱼卡链接，打开礼物后放进池塘">粘贴并收下</button>
           <button id="gift-preview" type="button" title="从剪贴板读取鱼卡，仅预览">先看鱼卡</button>
           <button id="gift-pick" type="button">选文件</button>
         </div>
@@ -325,6 +326,7 @@
   </div>
 
   <script src="seasons.js?v=1"></script>
+  <script src="pond-light.js"></script>
   <script src="fish-species.js?v=3"></script>
   <script src="fish-motion.js?v=swim2"></script>
   <script src="fish-mesh.js?v=swim2"></script>
@@ -337,6 +339,7 @@
   <script src="dock-glass.js"></script>
   <script src="journal-skin.js"></script>
   <script src="pond-clock.js"></script>
+  <script src="solar-term.js"></script>
   <script src="butterfly-flight.js"></script>
   <script src="pond-wildlife.js"></script>
   <script src="fish-art.js"></script>
@@ -345,6 +348,7 @@
   <script src="journal.js"></script>
   <script src="ui.js?v=gift-card"></script>
   <script src="desktop-controls.js?v=desk1"></script>
-  <script src="notice-marquee.js?v=notice2"></script>
+  <script src="notice-marquee.js?v=notice3"></script>
+  <script src="solar-term-tip.js?v=solar1"></script>
 </body>
 </html>

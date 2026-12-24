@@ -174,6 +174,32 @@
     }
   }
 
+  // 无边框透明窗口只显示中间的圆角卡片：把卡片实际外形（含 20px 透明留白）
+  // 同步给主进程调整窗口尺寸；进度条、提示、升级区出现/隐藏时自动跟随。
+  const card = document.querySelector(".card");
+  const CARD_MARGIN = 40;
+  let lastCardSize = "";
+  function syncWindowSize() {
+    if (!card || typeof api.resize !== "function") return;
+    const rect = card.getBoundingClientRect();
+    const width = Math.ceil(rect.width) + CARD_MARGIN;
+    const height = Math.ceil(rect.height) + CARD_MARGIN;
+    const key = width + "x" + height;
+    if (key === lastCardSize) return;
+    lastCardSize = key;
+    api.resize(width, height);
+  }
+  // MutationObserver 在内容/隐藏类变化的微任务里立即同步，不依赖渲染帧；
+  // 窗口隐藏或后台节流时 ResizeObserver 可能延后，二者互补避免窗口尺寸滞后。
+  if (typeof MutationObserver !== "undefined") {
+    new MutationObserver(syncWindowSize).observe(card, {
+      childList: true, subtree: true, characterData: true, attributes: true,
+    });
+  }
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(syncWindowSize).observe(card);
+  window.addEventListener("resize", syncWindowSize);
+  syncWindowSize();
+
   api.onProgress(onProgress);
   btnBaseline.addEventListener("click", startBaselineUpgrade);
   el("btn-close").addEventListener("click", () => api.close());

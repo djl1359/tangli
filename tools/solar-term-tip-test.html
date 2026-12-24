@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>solar term tip smoke</title>
+<style>
+  body { margin: 0; width: 800px; height: 600px; }
+  #pond { position: absolute; left: 0; top: 0; width: 800px; height: 600px; }
+  .solar-term-hit { position: fixed; z-index: 0; visibility: hidden; pointer-events: none; }
+  .solar-term-tip { position: fixed; }
+  .hidden { display: none; }
+</style></head><body>
+<canvas id="pond"></canvas>
+<script src="../web/solar-term.js"></script>
+<script>
+  // Mock Pond: lunar row centered at (400, 300), hit band.
+  window.Pond = { getLunarRect: () => ({ left: 300, right: 500, top: 280, bottom: 320, cx: 400, cy: 300 }) };
+  // Mock desktop bridge: record the control registered for F11 desktop mode.
+  window.pondDeskBridge = {
+    addControl(el) { window.__registeredControl = el; },
+    removeControl(el) { if (window.__registeredControl === el) window.__registeredControl = null; },
+  };
+</script>
+<script src="../web/solar-term-tip.js"></script>
+</body></html>

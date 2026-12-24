@@ -21,7 +21,11 @@ app.whenReady().then(() => {
       startDeskInput = () => {}; stopDeskInput = () => {};
       registerWallpaperHotkey = () => {}; unregisterWallpaperHotkey = () => {};
       balloon = () => {}; writePref = () => {};
-      noticeEnabled = false; stopNoticeWatcher && stopNoticeWatcher();
+      // wechatEnabled() 现在受通知总开关约束，保持开启但隔离其余监听器。
+      noticeEnabled = true;
+      startNoticeWatcher = () => {};
+      startWechatTrayWatcher = () => {};
+      stopNoticeWatcher && stopNoticeWatcher();
 
       // Force-enable WeChat layer A and start it, capturing stdout lines.
       wechatSettings = { enabled: true, detail: false };

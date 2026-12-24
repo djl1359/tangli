@@ -1,6 +1,6 @@
 {
-  "version": "1.4.22",
-  "fingerprint": "6943ea219240873246e10e5c564bbc7c43ca016ac9489657659004b73b04973c",
+  "version": "1.4.23",
+  "fingerprint": "7355d7fe0a7d20ffafc911b084252385852063004246d23387b34583e4e3e2be",
   "watched": [
     "desk-input.cs",
     "main.js",
@@ -50,12 +50,8 @@
     "web/friend-beauty-casual-reaction-rig-v1.png",
     "web/friend-beauty-casual-mermaid-v1.png"
   ],
-  "count": 32,
+  "count": 33,
   "history": [
-    {
-      "version": "1.4.3",
-      "at": "2026-12-08T08:58:18.500Z"
-    },
     {
       "version": "1.4.4",
       "at": "2026-12-08T09:12:52.033Z"
@@ -131,7 +127,11 @@
     {
       "version": "1.4.22",
       "at": "2026-12-20T11:04:38.296Z"
+    },
+    {
+      "version": "1.4.23",
+      "at": "2026-12-24T02:02:46.279Z"
     }
   ],
-  "updatedAt": "2026-12-20T13:58:50.309Z"
+  "updatedAt": "2026-12-24T02:46:37.552Z"
 }

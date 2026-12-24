@@ -55,6 +55,10 @@
   animation: nm-scroll var(--nm-duration) linear var(--nm-repeats);
 }
 
+/* 未读持续提醒：无限循环，鼠标移上去显示可点击忽略。 */
+.notice-marquee.persistent .nm-track { cursor: pointer; }
+.notice-marquee.persistent .nm-track.run { animation-iteration-count: infinite; }
+
 @keyframes nm-scroll {
   from { transform: translateX(var(--nm-width)); }
   to   { transform: translateX(-100%); }
