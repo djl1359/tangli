@@ -7,6 +7,12 @@
 // version. Bumping the patch number gives local customizations a higher
 // version than the official build, so the updater will not replace them.
 //
+// Baseline floor: whenever the official upstream baseline is upgraded and
+// merged into this project, the local version is automatically raised to at
+// least <baseline> + 1 patch (e.g. baseline 1.5.1 -> local >= 1.5.2). This
+// keeps the customized edition strictly above the merged upstream version
+// even when the previous local version came from an older series (1.4.23).
+//
 // Usage:
 //   node tools/local-version.cjs            # bump only when watched code changed
 //   node tools/local-version.cjs --force    # bump unconditionally
@@ -21,6 +27,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { readBaseline } = require("../upstream-baseline");
+const { parseVersion, compareVersions } = require("../updater");
 
 const root = path.resolve(__dirname, "..");
 const stateFile = path.join(root, "local-version.json");
@@ -110,6 +118,41 @@ function bump(version) {
   return `${major}.${minor}.${patch}`;
 }
 
+// 定制版的最低版本号：原版基线 + 1 个 patch（沿用 bump 的进位规则）。
+// 例如官方基线 1.5.1 -> 1.5.2，1.5.99 -> 1.6.0。
+function versionAboveBaseline(baseline) {
+  const parts = parseVersion(baseline);
+  if (!parts) return "";
+  let [major, minor, patch] = parts;
+  patch += 1;
+  if (patch > 99) { patch = 0; minor += 1; }
+  if (minor > 99) { minor = 0; major += 1; }
+  return `${major}.${minor}.${patch}`;
+}
+
+// 统一决定下一个定制版号：指纹变化或 --force 时 +1，但绝不低于基线 +1。
+function chooseVersion({ current, baseline, fingerprintChanged = false, force = false }) {
+  const floor = versionAboveBaseline(baseline);
+  const needBump = Boolean(fingerprintChanged || force);
+  const candidate = needBump ? bump(current) : current;
+  if (floor && compareVersions(candidate, floor) < 0) {
+    return { next: floor, floor, reason: "baseline-floor" };
+  }
+  return { next: candidate, floor, reason: needBump ? "bump" : "keep" };
+}
+
+function recordBump(state, next, reason, fp) {
+  state.version = next;
+  state.fingerprint = fp;
+  state.watched = watched.slice();
+  state.count = (state.count || 0) + 1;
+  const entry = { version: next, at: new Date().toISOString() };
+  if (reason === "baseline-floor") entry.reason = reason;
+  state.history = (state.history || []).concat([entry]).slice(-20);
+  state.updatedAt = new Date().toISOString();
+  writeJson(stateFile, state);
+}
+
 function main() {
   const args = new Set(process.argv.slice(2));
   const force = args.has("--force");
@@ -118,6 +161,7 @@ function main() {
   const say = (message) => { if (!quiet) console.log(message); };
 
   const fp = fingerprint();
+  const baseline = readBaseline();
   const current = readJson(pkgFile).version;
   let state = null;
   try { state = readJson(stateFile); } catch (_) { /* first run */ }
@@ -132,7 +176,8 @@ function main() {
       updatedAt: new Date().toISOString(),
     };
     writeJson(stateFile, state);
-    if (!force && !syncFingerprint) {
+    const decision = chooseVersion({ current, baseline, force });
+    if (!force && !syncFingerprint && decision.reason !== "baseline-floor") {
       say(`LOCAL_VERSION baseline ${current} ${fp.slice(0, 12)}`);
       return;
     }
@@ -140,33 +185,40 @@ function main() {
 
   // Fold the current source into the existing version: accept the new
   // fingerprint without bumping package.json (used for in-place revisions
-  // of an already published version).
+  // of an already published version). The baseline floor still applies.
   if (syncFingerprint) {
-    state.version = current;
-    state.fingerprint = fp;
-    state.watched = watched.slice();
-    state.updatedAt = new Date().toISOString();
-    writeJson(stateFile, state);
-    say(`LOCAL_VERSION sync (no bump) ${current} ${fp.slice(0, 12)}`);
+    const decision = chooseVersion({ current, baseline });
+    const next = decision.next;
+    if (next !== current) {
+      setVersion(pkgFile, next);
+      if (fs.existsSync(lockFile)) setVersion(lockFile, next);
+      recordBump(state, next, decision.reason, fp);
+      say(`LOCAL_VERSION floor ${current} -> ${next} (baseline ${baseline})`);
+    } else {
+      state.version = current;
+      state.fingerprint = fp;
+      state.watched = watched.slice();
+      state.updatedAt = new Date().toISOString();
+      writeJson(stateFile, state);
+      say(`LOCAL_VERSION sync (no bump) ${current} ${fp.slice(0, 12)}`);
+    }
     return;
   }
 
-  if (state.fingerprint !== fp || force) {
-    const next = bump(current);
-    setVersion(pkgFile, next);
-    if (fs.existsSync(lockFile)) setVersion(lockFile, next);
-    state.version = next;
-    state.fingerprint = fp;
-    state.watched = watched.slice();
-    state.count = (state.count || 0) + 1;
-    state.history = (state.history || []).concat([
-      { version: next, at: new Date().toISOString() },
-    ]).slice(-20);
-    writeJson(stateFile, state);
-    say(`LOCAL_VERSION bump ${current} -> ${next} ${fp.slice(0, 12)}`);
+  const fingerprintChanged = state.fingerprint !== fp;
+  const decision = chooseVersion({ current, baseline, fingerprintChanged, force });
+  if (decision.next !== current) {
+    setVersion(pkgFile, decision.next);
+    if (fs.existsSync(lockFile)) setVersion(lockFile, decision.next);
+    recordBump(state, decision.next, decision.reason, fp);
+    const tag = decision.reason === "baseline-floor" ? "floor" : "bump";
+    const suffix = decision.reason === "baseline-floor" ? ` (baseline ${baseline})` : "";
+    say(`LOCAL_VERSION ${tag} ${current} -> ${decision.next} ${fp.slice(0, 12)}${suffix}`);
   } else {
     say(`LOCAL_VERSION unchanged ${current} ${fp.slice(0, 12)}`);
   }
 }
 
-main();
+if (require.main === module) main();
+
+module.exports = { bump, versionAboveBaseline, chooseVersion, fingerprint, watched };
