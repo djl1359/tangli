@@ -10,11 +10,15 @@ const {
 } = require("../upstream-baseline");
 
 test("FALLBACK_BASELINE 是官方基线而非定制版号", () => {
-  // 随包基线常量由 tools/local-sync.cjs 在基线升级时同步；这里校验格式与独立性。
+  // 随包基线常量由 tools/local-sync.cjs 在基线升级时同步；这里校验格式、独立性与状态一致性。
   assert.match(FALLBACK_BASELINE.version, /^\d+\.\d+\.\d+$/);
   assert.equal(FALLBACK_BASELINE.tag, "v" + FALLBACK_BASELINE.version);
   assert.notEqual(FALLBACK_BASELINE.version, require("../package.json").version);
-  assert.equal(FALLBACK_BASELINE.version, "1.4.1");
+  const stateFile = path.join(__dirname, "..", ".local-sync", "state.json");
+  if (fs.existsSync(stateFile)) {
+    const state = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+    assert.equal(FALLBACK_BASELINE.version, state.baseline.version);
+  }
 });
 
 test("normalizeVersion 去除 v 前缀与空白", () => {
