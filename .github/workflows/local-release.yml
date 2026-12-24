@@ -23,6 +23,8 @@ permissions:
 jobs:
   release:
     runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,8 +56,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          npx electron-builder --win nsis --x64
-          npx electron-builder --win portable --x64
+          # CI 下 electron-builder 默认尝试发布到 GitHub；本工作流统一由最后的
+          # gh release 步骤管理发行版，因此显式关闭自动发布，避免重复上传或抢占发行版。
+          npx electron-builder --win nsis --x64 --publish never
+          npx electron-builder --win portable --x64 --publish never
           Copy-Item -LiteralPath "dist/塘里 Setup $env:TANGLI_VERSION.exe" -Destination "dist/Tangli-v$env:TANGLI_VERSION-Setup.exe"
           Copy-Item -LiteralPath "dist/塘里.exe" -Destination "dist/Tangli-v$env:TANGLI_VERSION-Windows-x64.exe"
           $setupHash = (Get-FileHash -Algorithm SHA256 -LiteralPath "dist/Tangli-v$env:TANGLI_VERSION-Setup.exe").Hash.ToLowerInvariant()
@@ -76,22 +80,31 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $notes = @"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $notesFile = "docs/releases/v$env:TANGLI_VERSION.md"
+          if (Test-Path -LiteralPath $notesFile) {
+            # 随版本维护的完整发行说明含 <!-- tangli-baseline: x.y.z -->，
+            # 安装版据此判定原版基础是否已合并。
+            Copy-Item -LiteralPath $notesFile -Destination "$env:RUNNER_TEMP/release-notes.md"
+          } else {
+            $baseline = node -e "console.log(require('./upstream-baseline').FALLBACK_BASELINE.version)"
+            $notes = @"
           塘里 $env:TANGLI_VERSION · 本地定制版
+
+          <!-- tangli-baseline: $baseline -->
 
           本项目基于 devin2255/tangli（原作者 devin2255）的原作升级修改而来，非官方仓库。衷心感谢原作者开源塘里；原始版权归原作者所有，遵循 MIT License。
 
           发布物：Windows x64 安装版与便携版，文件命名与原版一致。校验见 SHA256SUMS.txt。
 
-          本定制版未接管自动更新签名密钥，不提供 latest.json 自动更新清单；本地版本高于原版 v1.4.0，不会被原版自动更新覆盖。后续更新请从本仓库 Releases 手动下载。
+          本定制版未接管自动更新签名密钥，不提供 latest.json 自动更新清单；本地版本高于原版 v$baseline，不会被原版自动更新覆盖。后续更新请从本仓库 Releases 手动下载。
 
           安装包未做代码签名，首次运行可能被 Windows SmartScreen 提示，请选择保留并运行。
           "@
-          $notes | Set-Content -LiteralPath "$env:RUNNER_TEMP/release-notes.md" -Encoding utf8
+            $notes | Set-Content -LiteralPath "$env:RUNNER_TEMP/release-notes.md" -Encoding utf8
+          }
 
       - name: Create or update release
-        env:
-          GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -111,5 +124,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             gh release create $tag --title "塘里 $env:TANGLI_VERSION · 本地定制版" --notes-file "$env:RUNNER_TEMP/release-notes.md" --target main @assets
           } else {
-            gh release upload $tag @assets --clobber
+            # 发行版已存在时保留原有说明与已校验资产，只补齐缺失项，
+            # 避免用 CI 重建产物覆盖本地已发布并核对过哈希的文件。
+            $existing = @(gh release view $tag --json assets --jq '.assets[].name')
+            $missing = @($assets | Where-Object { $existing -notcontains (Split-Path -Leaf $_) })
+            if ($missing.Count -gt 0) {
+              gh release upload $tag @missing
+            } else {
+              Write-Host "Release $tag already has all assets; nothing to upload."
+            }
           }
