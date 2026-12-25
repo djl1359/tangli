@@ -3922,19 +3922,9 @@
     const breathe = 1 + Math.sin(t * 0.8) * 0.006;
     lg.drawImage(sprite, pad + sway + (sz - sz * breathe) / 2, (sz - sz * breathe) / 2, sz * breathe, sz * breathe);
 
-    if (cover) {
-      const sx = cover.w / W;
-      const sy = cover.h / H;
-      const x0 = Math.max(0, lx);
-      const y1 = Math.max(0, ly);
-      const x1 = Math.min(W, lx + lw);
-      const y2 = Math.min(H, ly + sz);
-      if (x1 > x0 && y2 > y1) {
-        lg.globalCompositeOperation = "destination-out";
-        lg.drawImage(cover.canvas, x0 * sx, y1 * sy, (x1 - x0) * sx, (y2 - y1) * sy, x0 - lx, y1 - ly, x1 - x0, y2 - y1);
-        lg.globalCompositeOperation = "source-over";
-      }
-    }
+    // Do not clip the moon against the coarse binary foliage mask: when the
+    // disc straddles a mask edge it turns a full moon into a jagged crescent.
+    // The moonlight is a soft screen-blended glow, so it can pass over leaves.
 
     ctx.save();
     ctx.globalCompositeOperation = "screen";

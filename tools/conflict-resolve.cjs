@@ -392,14 +392,52 @@ const POST_FIXUPS = Object.freeze({
     const call = "    drawFloorClock();" + eol;
     const anchor = "    drawSeasonWater(light);" + eol;
     const start = text.indexOf("  function drawScene(t, dt) {");
-    if (start < 0) return text;
-    const end = text.indexOf(eol + "  }" + eol, start);
-    if (end < 0) return text;
-    const body = text.slice(start, end);
-    const ci = body.indexOf(call), ai = body.indexOf(anchor);
-    if (ci < 0 || ai < 0 || ci > ai) return text;
-    const fixed = body.replace(call, "").replace(anchor, anchor + call);
-    return text.slice(0, start) + fixed + text.slice(end);
+    if (start > -1) {
+      const end = text.indexOf(eol + "  }" + eol, start);
+      if (end > -1) {
+        const body = text.slice(start, end);
+        const ci = body.indexOf(call), ai = body.indexOf(anchor);
+        if (ci > -1 && ai > -1 && ci < ai) {
+          const fixed = body.replace(call, "").replace(anchor, anchor + call);
+          text = text.slice(0, start) + fixed + text.slice(end);
+        }
+      }
+    }
+    // 本地修复：官方 drawMoonOnWater 用二值荷叶遮罩 destination-out 裁月，
+    // 满月跨过遮罩边缘会被切成锯齿残月；月光为柔和 screen 叠光，保留完整月盘。
+    const moonStart = text.indexOf("  function drawMoonOnWater(t, light) {");
+    if (moonStart > -1) {
+      const moonEnd = text.indexOf(eol + "  }" + eol, moonStart);
+      if (moonEnd > -1) {
+        const body = text.slice(moonStart, moonEnd);
+        const marker = "    if (cover) {";
+        const at = body.indexOf(marker);
+        if (at > -1 && body.slice(at).includes("destination-out")) {
+          let depth = 0, i = at;
+          while (i < body.length) {
+            let lineEnd = body.indexOf("\n", i);
+            if (lineEnd < 0) lineEnd = body.length;
+            for (const ch of body.slice(i, lineEnd)) {
+              if (ch === "{") depth++;
+              else if (ch === "}") depth--;
+            }
+            i = lineEnd < body.length ? lineEnd + 1 : lineEnd;
+            if (depth === 0) break;
+          }
+          const block = body.slice(at, i);
+          if (block.includes("destination-out")) {
+            const note = [
+              "    // Do not clip the moon against the coarse binary foliage mask: when the",
+              "    // disc straddles a mask edge it turns a full moon into a jagged crescent.",
+              "    // The moonlight is a soft screen-blended glow, so it can pass over leaves.",
+              "",
+            ].join(eol);
+            text = text.slice(0, moonStart) + body.slice(0, at) + note + body.slice(i) + text.slice(moonEnd);
+          }
+        }
+      }
+    }
+    return text;
   },
 });
 

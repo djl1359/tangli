@@ -152,3 +152,35 @@ test("pond.js transplant keeps local extra lines and prior function closing brac
   assert.doesNotMatch(res.text, /^<{7}/m);
   assert.doesNotThrow(() => new Function(res.text), "transplanted JS must parse");
 });
+
+test("pond.js transplant removes the jagged moon cover clip", () => {
+  const base = [
+    "(function () {",
+    "  function drawMoonOnWater(t, light) {",
+    "    const lg = moonFx.layer.getContext('2d');",
+    "    if (cover) {",
+    "      const sx = cover.w / W;",
+    "      const sy = cover.h / H;",
+    "      lg.globalCompositeOperation = 'destination-out';",
+    "      lg.drawImage(cover.canvas, 0, 0, 10, 10);",
+    "      lg.globalCompositeOperation = 'source-over';",
+    "    }",
+    "    ctx.drawImage(moonFx.layer, 0, 0);",
+    "  }",
+    "  function drawScene(t, dt) {",
+    "    drawSeasonWater(light);",
+    "  }",
+    "})();",
+    "",
+  ].join("\n");
+  const local = base.replace("    drawSeasonWater(light);", "    drawSeasonWater(light);\n    drawFloorClock();");
+  const upstream = base.replace("    ctx.drawImage(moonFx.layer, 0, 0);", "    ctx.globalAlpha = light.moon.fade;\n    ctx.drawImage(moonFx.layer, 0, 0);");
+  const res = transplantUpstreamChanges("web/pond.js", { base, local, upstream });
+  assert.ok(res);
+  assert.equal(res.strategy, "官方增量移植");
+  assert.match(res.text, /ctx\.globalAlpha = light\.moon\.fade;/);
+  assert.match(res.text, /drawSeasonWater\(light\);\s*drawFloorClock\(\);/);
+  assert.doesNotMatch(res.text, /destination-out/);
+  assert.match(res.text, /Do not clip the moon/);
+  assert.doesNotThrow(() => new Function(res.text), "transplanted JS must parse");
+});
