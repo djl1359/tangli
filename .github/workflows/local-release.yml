@@ -144,15 +144,23 @@ jobs:
           )
           $manifestDir = "dist/portable-update-v$env:TANGLI_VERSION"
           if (Test-Path -LiteralPath $manifestDir) {
-            $assets += @(Get-ChildItem -LiteralPath $manifestDir -File | ForEach-Object { $_.FullName })
+            # 排除清单目录内的 SHA256SUMS.txt：与主校验文件同名，
+            # 其内容（整包哈希与分片哈希）已由主校验文件与签名清单覆盖。
+            $assets += @(Get-ChildItem -LiteralPath $manifestDir -File |
+              Where-Object { $_.Name -ne 'SHA256SUMS.txt' } |
+              ForEach-Object { $_.FullName })
           }
-          gh release view $tag 2>$null | Out-Null
-          if ($LASTEXITCODE -ne 0) {
+          # gh release view 在标签不存在时以非零退出；此处先关闭原生命令错误偏好，
+          # 用退出码判断发行版是否已存在，避免 PowerShell 7 直接抛出异常中断发布。
+          $PSNativeCommandUseErrorActionPreference = $false
+          $existing = @(gh release view $tag --json assets --jq '.assets[].name' 2>$null)
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (-not $releaseExists) {
             gh release create $tag --title "塘里 $env:TANGLI_VERSION · 本地定制版" --notes-file "$env:RUNNER_TEMP/release-notes.md" --target main @assets
           } else {
             # 发行版已存在时保留原有说明与已校验资产，只补齐缺失项，
             # 避免用 CI 重建产物覆盖本地已发布并核对过哈希的文件。
-            $existing = @(gh release view $tag --json assets --jq '.assets[].name')
             $missing = @($assets | Where-Object { $existing -notcontains (Split-Path -Leaf $_) })
             if ($missing.Count -gt 0) {
               gh release upload $tag @missing
