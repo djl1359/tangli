@@ -9,20 +9,15 @@
 //   db|<lastWriteTicks>            通知数据库发生变更（降级模式，仅知"有新通知"）
 //   unavailable                    监听器不可用
 
+const { resolveNotificationSource } = require("./wechat-degrade");
+
 const SOURCES = Object.freeze({ wechat: "微信", qq: "QQ", system: "系统通知", unknown: "新通知" });
 
-function classify(notice) {
-  const app = String((notice && notice.app) || "");
-  const title = String((notice && notice.title) || "");
-  const body = String((notice && notice.body) || "");
-  const hay = (app + " " + title + " " + body).toLowerCase();
-  if (/wechat|weixin|微信|tencent\.wechat|mm\.exe/.test(hay)) return "wechat";
-  if (/(^|[^a-z])qq([^a-z]|$)|tencent\.qq|qq\.exe|tim\.exe|腾讯qq/.test(hay)) return "qq";
-  if (app || title) return "system";
-  return "unknown";
+function classify(notice, options = {}) {
+  return resolveNotificationSource(notice, options);
 }
 
-function parseNoticeLine(line) {
+function parseNoticeLine(line, options = {}) {
   const raw = typeof line === "string" ? line.trim() : "";
   if (!raw || raw === "unavailable") return null;
   const parts = raw.split("|");
@@ -33,7 +28,7 @@ function parseNoticeLine(line) {
       title: (parts[2] || "").slice(0, 160),
       body: (parts[3] || "").slice(0, 160),
     };
-    notice.source = classify(notice);
+    notice.source = classify(notice, options);
     return notice;
   }
   if (parts[0] === "unread") {
@@ -41,10 +36,11 @@ function parseNoticeLine(line) {
     const app = (parts[1] || "").slice(0, 160);
     const raw = Number.parseInt(parts[2] || "0", 10);
     const count = Number.isFinite(raw) && raw > 0 ? Math.min(raw, 9999) : 0;
-    return { channel: "unread", app, count, source: classify({ app }) };
+    return { channel: "unread", app, count, source: classify({ app }, options) };
   }
   if (parts[0] === "db") {
-    return { channel: "db", app: "", title: "", body: "", stamp: parts[1] || "", source: "unknown" };
+    const source = options.wechatTrayActive ? "wechat" : "unknown";
+    return { channel: "db", app: "", title: "", body: "", stamp: parts[1] || "", source };
   }
   return null;
 }
@@ -52,7 +48,9 @@ function parseNoticeLine(line) {
 function noticeMessage(notice) {
   if (!notice) return "";
   const label = SOURCES[notice.source] || SOURCES.unknown;
-  if (notice.channel === "db") return "收到新通知，请查看消息";
+  if (notice.channel === "db") {
+    return notice.source === "wechat" || notice.source === "qq" ? `${label}有新消息` : "收到新通知，请查看消息";
+  }
   if (notice.source === "system" && notice.title) return `${label}：${notice.title}`;
   if (notice.source === "system") return "收到新的系统通知";
   return `${label}有新消息`;

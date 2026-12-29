@@ -101,9 +101,10 @@
       <div class="eyebrow">POND LIFE</div>
       <h2 id="fish-title">池塘设置</h2>
       <div class="fish-tabs" role="tablist" aria-label="池塘设置分类">
-        <button class="fish-tab active" type="button" role="tab" aria-selected="true" data-fish-tab="pond">鱼群与 Pond</button>
-        <button class="fish-tab" type="button" role="tab" aria-selected="false" data-fish-tab="look">外观</button>
+        <button class="fish-tab active" type="button" role="tab" aria-selected="true" data-fish-tab="pond">鱼群与性能</button>
+        <button class="fish-tab" type="button" role="tab" aria-selected="false" data-fish-tab="look">外观与时钟</button>
         <button class="fish-tab" type="button" role="tab" aria-selected="false" data-fish-tab="notice">消息提醒</button>
+        <button class="fish-tab" type="button" role="tab" aria-selected="false" data-fish-tab="about">关于与更新</button>
       </div>
       <div class="fish-settings-body">
         <section class="fish-pane active" data-fish-pane="pond" role="tabpanel">
@@ -150,10 +151,6 @@
               </label>
             </div>
           </div>
-          <section class="version-info" aria-label="版本信息">
-            <div class="version-row"><span>官方原版</span><strong id="version-upstream">—</strong></div>
-            <div class="version-row"><span>本机定制版</span><strong id="version-local">—</strong></div>
-          </section>
         </section>
 
         <section class="fish-pane" data-fish-pane="look" role="tabpanel" hidden>
@@ -245,11 +242,32 @@
                 <input id="notice-repeats" type="range" min="1" max="10" step="1" />
                 <output id="notice-repeats-value" for="notice-repeats">5 次</output>
               </div>
+              <div class="journal-skin-row"><span class="journal-skin-label">定位与尺寸校准 <span class="new-badge">新</span></span></div>
+              <div class="journal-skin-row"><label class="journal-skin-label" for="notice-left">水平位置</label>
+                <input id="notice-left" type="range" min="0" max="90" step="1" />
+                <output id="notice-left-value" for="notice-left">33%</output>
+              </div>
+              <div class="journal-skin-row"><label class="journal-skin-label" for="notice-top">垂直位置</label>
+                <input id="notice-top" type="range" min="0" max="90" step="1" />
+                <output id="notice-top-value" for="notice-top">14%</output>
+              </div>
+              <div class="journal-skin-row"><label class="journal-skin-label" for="notice-width">条带宽度</label>
+                <input id="notice-width" type="range" min="10" max="100" step="1" />
+                <output id="notice-width-value" for="notice-width">33%</output>
+              </div>
+              <div class="journal-skin-row"><label class="journal-skin-label" for="notice-font">字号</label>
+                <input id="notice-font" type="range" min="12" max="36" step="1" />
+                <output id="notice-font-value" for="notice-font">18px</output>
+              </div>
+              <div class="journal-skin-row"><label class="journal-skin-label" for="notice-countdown">未读持续时长</label>
+                <input id="notice-countdown" type="range" min="1" max="60" step="1" />
+                <output id="notice-countdown-value" for="notice-countdown">10 分钟</output>
+              </div>
               <div class="journal-skin-row journal-skin-actions">
-                <button id="notice-preview" type="button">试播一次</button>
+                <button id="notice-preview" type="button">试播定位</button>
                 <span id="notice-status" role="status" aria-live="polite"></span>
               </div>
-              <small>仅显示来源与短提示，不展示消息正文；设置立即生效并记住。</small>
+              <small id="notice-resolution">仅显示来源与短提示，不展示消息正文；校准值按当前分辨率单独保存，设置立即生效。</small>
             </fieldset>
             <fieldset class="notice-setting"><legend>微信消息检测</legend>
               <label class="pond-character-setting"><input id="wechat-enabled" type="checkbox" /> <span><strong>微信有新消息时提醒</strong><small>检测任务栏图标闪烁，不读取聊天内容</small></span></label>
@@ -259,6 +277,37 @@
                 <span id="wechat-status" role="status" aria-live="polite"></span>
               </div>
               <small>微信 4.x 的消息不进入系统通知中心，需通过任务栏闪烁识别；仅提示来源，不上传任何消息。</small>
+            </fieldset>
+          </div>
+        </section>
+
+        <section class="fish-pane" data-fish-pane="about" role="tabpanel" hidden>
+          <div class="fish-pane-grid">
+            <fieldset class="journal-skin-setting"><legend>版本与更新</legend>
+              <section class="version-info" aria-label="版本信息">
+                <div class="version-row"><span>官方原版</span><strong id="version-upstream">—</strong></div>
+                <div class="version-row"><span>本机定制版</span><strong id="version-local">—</strong></div>
+              </section>
+              <div class="journal-skin-row journal-skin-actions">
+                <button id="about-check-updates" type="button">检查更新</button>
+                <button id="about-open-update-center" type="button">打开更新中心</button>
+                <span id="about-update-status" role="status" aria-live="polite"></span>
+              </div>
+              <small>安装版自动优先下载增量更新包，校验失败时回退完整安装包；便携版按已签名清单复用本地相同分片。</small>
+            </fieldset>
+            <fieldset class="journal-skin-setting"><legend>设置迁移 <span class="new-badge">新</span></legend>
+              <div class="journal-skin-row journal-skin-actions">
+                <button id="settings-export" type="button">导出设置</button>
+                <button id="settings-import" type="button">导入设置</button>
+                <span id="settings-portability-status" role="status" aria-live="polite"></span>
+              </div>
+              <small>导出走马灯、微信检测、场景预览等个人配置（带版本号，不含任何账号凭据）；导入前自动备份当前配置。</small>
+            </fieldset>
+            <fieldset class="journal-skin-setting"><legend>运行诊断 <span class="new-badge">新</span></legend>
+              <div class="journal-skin-row journal-skin-actions">
+                <button id="diag-open" type="button">查看多屏与性能诊断</button>
+              </div>
+              <small>只读查看各显示器位置、缩放、桌面覆盖状态与当前性能档位，便于排查错位与卡顿。</small>
             </fieldset>
           </div>
         </section>
@@ -347,7 +396,8 @@
   <script src="china-cities.js?v=1"></script>
   <script src="journal.js"></script>
   <script src="ui.js?v=gift-card"></script>
-  <script src="desktop-controls.js?v=desk1"></script>
+  <script src="desktop-controls-model.js?v=1"></script>
+  <script src="desktop-controls.js?v=desk2"></script>
   <script src="notice-marquee.js?v=notice3"></script>
   <script src="solar-term-tip.js?v=solar1"></script>
 </body>

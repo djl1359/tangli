@@ -17,6 +17,8 @@ internal static class DeskInput {
   const uint WM_MOUSEWHEEL = 0x020A;
   const uint LVM_GETITEMCOUNT = 0x1004;
   const uint LVM_GETITEMRECT = 0x100E;
+  const uint LVM_GETITEMPOSITION = 0x1010;
+  const uint LVM_SETITEMPOSITION32 = 0x1030;
 
   [StructLayout(LayoutKind.Sequential)]
   struct POINT { public int x; public int y; }
@@ -62,6 +64,7 @@ internal static class DeskInput {
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
   [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
   [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
@@ -182,6 +185,8 @@ internal static class DeskInput {
     string line;
     while ((line = Console.ReadLine()) != null) {
       if (line == "restore-icons") { RestoreDesktopIcons(); Environment.Exit(0); return; }
+      if (line.StartsWith("arrange-icons|")) { ArrangeDesktopIcons(line.Substring("arrange-icons|".Length)); continue; }
+      if (line.StartsWith("restore-icon-positions|")) { RestoreDesktopIconPositions(line.Substring("restore-icon-positions|".Length)); continue; }
       var next = new List<RECT>();
       foreach (string item in line.Split(';')) {
         string[] fields = item.Split(',');
@@ -332,6 +337,118 @@ internal static class DeskInput {
       if (lv != IntPtr.Zero && !IsWindowVisible(lv)) ShowWindowAsync(lv, 8);
     } catch { }
     iconsHiddenByUs = false;
+  }
+
+  // Read an item's raw client-area position (LVM_GETITEMPOSITION) via remote memory.
+  static bool ReadItemPosition(int index, out POINT pos) {
+    pos = new POINT();
+    byte[] buf = new byte[8];
+    UIntPtr wrote;
+    if (!WriteProcessMemory(proc, remote, buf, 8, out wrote)) return false;
+    SendMessage(listView, LVM_GETITEMPOSITION, new IntPtr(index), remote);
+    UIntPtr read;
+    if (!ReadProcessMemory(proc, remote, buf, 8, out read)) return false;
+    pos.x = BitConverter.ToInt32(buf, 0);
+    pos.y = BitConverter.ToInt32(buf, 4);
+    return true;
+  }
+
+  static bool ReadItemClientRect(int index, out RECT rect) {
+    rect = new RECT();
+    byte[] buf = new byte[16];
+    UIntPtr wrote;
+    if (!WriteProcessMemory(proc, remote, buf, 16, out wrote)) return false;
+    SendMessage(listView, LVM_GETITEMRECT, new IntPtr(index), remote);
+    UIntPtr read;
+    if (!ReadProcessMemory(proc, remote, buf, 16, out read)) return false;
+    rect.left = BitConverter.ToInt32(buf, 0);
+    rect.top = BitConverter.ToInt32(buf, 4);
+    rect.right = BitConverter.ToInt32(buf, 8);
+    rect.bottom = BitConverter.ToInt32(buf, 12);
+    return rect.right > rect.left && rect.bottom > rect.top;
+  }
+
+  static bool SetItemPosition(int index, POINT pos) {
+    byte[] buf = new byte[8];
+    Buffer.BlockCopy(BitConverter.GetBytes(pos.x), 0, buf, 0, 4);
+    Buffer.BlockCopy(BitConverter.GetBytes(pos.y), 0, buf, 4, 4);
+    UIntPtr wrote;
+    if (!WriteProcessMemory(proc, remote, buf, 8, out wrote)) return false;
+    SendMessage(listView, LVM_SETITEMPOSITION32, new IntPtr(index), remote);
+    return true;
+  }
+
+  // 全屏/平铺态右键「排列桌面图标」：先备份原始坐标，再按网格从左上角整齐排列。
+  static void ArrangeDesktopIcons(string backupPath) {
+    try {
+      IntPtr lv = FindListView();
+      if (lv == IntPtr.Zero || !IsWindowVisible(lv)) { Emit("arrange-failed"); return; }
+      EnsureRemote(lv);
+      if (proc == IntPtr.Zero || remote == IntPtr.Zero) { Emit("arrange-failed"); return; }
+      int count = (int)SendMessage(lv, LVM_GETITEMCOUNT, IntPtr.Zero, IntPtr.Zero);
+      if (count <= 0 || count > 400) { Emit("arrange-failed"); return; }
+      RECT client;
+      if (!GetClientRect(lv, out client)) { Emit("arrange-failed"); return; }
+      int clientWidth = client.right - client.left;
+      var positions = new List<POINT>();
+      int maxW = 0, maxH = 0;
+      for (int i = 0; i < count; i++) {
+        POINT p;
+        if (!ReadItemPosition(i, out p)) { Emit("arrange-failed"); return; }
+        positions.Add(p);
+        RECT r;
+        if (ReadItemClientRect(i, out r)) {
+          if (r.right - r.left > maxW) maxW = r.right - r.left;
+          if (r.bottom - r.top > maxH) maxH = r.bottom - r.top;
+        }
+      }
+      if (!string.IsNullOrEmpty(backupPath)) {
+        var sb = new StringBuilder();
+        sb.Append("{\"count\":").Append(count).Append(",\"positions\":[");
+        for (int i = 0; i < positions.Count; i++) {
+          if (i > 0) sb.Append(',');
+          sb.Append('[').Append(positions[i].x).Append(',').Append(positions[i].y).Append(']');
+        }
+        sb.Append("]}");
+        System.IO.File.WriteAllText(backupPath, sb.ToString(), Encoding.UTF8);
+      }
+      int cellW = Math.Max(80, maxW + 14);
+      int cellH = Math.Max(90, maxH + 16);
+      int margin = 8;
+      int columns = Math.Max(1, (clientWidth - margin * 2) / cellW);
+      if (columns > count) columns = count;
+      int applied = 0;
+      for (int i = 0; i < count; i++) {
+        POINT target = new POINT { x = margin + (i % columns) * cellW, y = margin + (i / columns) * cellH };
+        if (SetItemPosition(i, target)) applied++;
+      }
+      RefreshIcons();
+      Emit("arranged " + applied);
+    } catch { Emit("arrange-failed"); }
+  }
+
+  // 恢复「排列桌面图标」之前保存的坐标。
+  static void RestoreDesktopIconPositions(string backupPath) {
+    try {
+      if (string.IsNullOrEmpty(backupPath) || !System.IO.File.Exists(backupPath)) { Emit("restore-failed"); return; }
+      IntPtr lv = FindListView();
+      if (lv == IntPtr.Zero || !IsWindowVisible(lv)) { Emit("restore-failed"); return; }
+      EnsureRemote(lv);
+      if (proc == IntPtr.Zero || remote == IntPtr.Zero) { Emit("restore-failed"); return; }
+      string json = System.IO.File.ReadAllText(backupPath, Encoding.UTF8);
+      var matches = System.Text.RegularExpressions.Regex.Matches(json, @"\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]");
+      int count = (int)SendMessage(lv, LVM_GETITEMCOUNT, IntPtr.Zero, IntPtr.Zero);
+      int applied = 0;
+      for (int i = 0; i < matches.Count && i < count; i++) {
+        POINT p = new POINT {
+          x = int.Parse(matches[i].Groups[1].Value),
+          y = int.Parse(matches[i].Groups[2].Value),
+        };
+        if (SetItemPosition(i, p)) applied++;
+      }
+      RefreshIcons();
+      Emit("restored " + applied);
+    } catch { Emit("restore-failed"); }
   }
 
   static bool HitRect(RECT[] list, int x, int y) {

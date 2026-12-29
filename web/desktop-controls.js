@@ -14,13 +14,15 @@
     return document.body.classList.contains("wallpaper-mode");
   }
 
-  function closePopup() {
+  function closePopup(restoreFocus = false) {
     if (!popup) return;
+    const anchor = popupAnchor;
     popup.remove();
     if (popupCleanup) popupCleanup();
     popup = null;
     popupAnchor = null;
     popupCleanup = null;
+    if (restoreFocus && anchor && anchor.isConnected && typeof anchor.focus === "function") anchor.focus();
   }
 
   function mountPopup(node, anchor) {
@@ -67,6 +69,7 @@
     }
     mountPopup(box, select);
     placePopup(box, select);
+    box.querySelector("button:not([disabled])")?.focus();
   }
 
   function openColor(input) {
@@ -114,6 +117,7 @@
     box.appendChild(custom);
     mountPopup(box, input);
     placePopup(box, input);
+    box.querySelector("button:not([disabled])")?.focus();
   }
 
   function openText(input) {
@@ -129,17 +133,36 @@
       .catch(() => {});
   }
 
+  const model = window.DesktopControlsModel || (typeof require === "function" ? require("./desktop-controls-model") : null);
+  const CLICK_HANDLERS = { select: openSelect, color: openColor, text: openText };
+
+  // 控件工厂：每条声明对应一类原生控件在桌面模拟输入下的替代交互。
+  const factory = Object.freeze({
+    types: model ? model.CONTROL_TYPES : [],
+    find(target) {
+      if (!model || !target) return null;
+      for (const type of model.CONTROL_TYPES) {
+        const el = target.closest?.(type.selector);
+        if (!el) continue;
+        if (type.kind === "text" && (el.disabled || el.readOnly)) return null;
+        return { type, element: el };
+      }
+      return null;
+    },
+    audit(root = document) {
+      if (!model || !root) return [];
+      const selector = model.CONTROL_TYPES.map((t) => t.selector).join(",");
+      return model.buildRegressionChecklist(root.querySelectorAll(selector));
+    },
+  });
+
   function applyRange(input, clientX) {
     const rect = input.getBoundingClientRect();
     if (!rect.width) return;
-    const min = Number(input.min || 0);
-    const max = Number(input.max || 100);
-    const step = Number(input.step) || 1;
-    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    let value = min + ratio * (max - min);
-    if (step > 0) value = min + Math.round((value - min) / step) * step;
-    value = Math.max(min, Math.min(max, value));
-    const next = String(value);
+    const next = String(model.rangeValueFromClientX({
+      min: input.min, max: input.max, step: input.step,
+      rectLeft: rect.left, rectWidth: rect.width, clientX,
+    }));
     if (input.value === next) return;
     input.value = next;
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -147,26 +170,11 @@
 
   document.addEventListener("click", (event) => {
     if (!desktop() || !(event.target instanceof Element)) return;
-    const select = event.target.closest("select");
-    if (select && select.disabled) return;
-    if (select) {
+    const hit = factory.find(event.target);
+    if (hit && hit.type.click && !hit.element.disabled) {
       event.preventDefault();
       event.stopPropagation();
-      openSelect(select);
-      return;
-    }
-    const color = event.target.closest('input[type="color"]');
-    if (color) {
-      event.preventDefault();
-      event.stopPropagation();
-      openColor(color);
-      return;
-    }
-    const text = event.target.closest('input[type="text"], input[type="search"]');
-    if (text && !text.disabled && !text.readOnly) {
-      event.preventDefault();
-      event.stopPropagation();
-      openText(text);
+      CLICK_HANDLERS[hit.type.kind]?.(hit.element);
       return;
     }
     if (popup && !popup.contains(event.target)) closePopup();
@@ -174,11 +182,11 @@
 
   document.addEventListener("mousedown", (event) => {
     if (!desktop() || !(event.target instanceof Element)) return;
-    const range = event.target.closest('input[type="range"]');
-    if (!range || range.disabled) return;
+    const hit = factory.find(event.target);
+    if (!hit || !hit.type.drag || hit.element.disabled) return;
     event.preventDefault();
-    activeRange = range;
-    applyRange(range, event.clientX);
+    activeRange = hit.element;
+    applyRange(activeRange, event.clientX);
   }, true);
 
   document.addEventListener("mousemove", (event) => {
@@ -193,6 +201,13 @@
     range.dispatchEvent(new Event("change", { bubbles: true }));
   }, true);
 
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && popup) {
+      event.preventDefault();
+      closePopup(true);
+    }
+  }, true);
+
   if (window.wallpaper && typeof window.wallpaper.onChange === "function") {
     window.wallpaper.onChange(() => { closePopup(); activeRange = null; });
   }
@@ -203,6 +218,8 @@
       popupAnchor: popupAnchor && popupAnchor.id,
       activeRange: !!activeRange,
     }),
+    types: () => factory.types.map((t) => ({ kind: t.kind, selector: t.selector, click: t.click, drag: t.drag })),
+    audit: () => factory.audit(),
     closePopup,
   };
 })();

@@ -97,11 +97,33 @@ jobs:
 
           发布物：Windows x64 安装版与便携版，文件命名与原版一致。校验见 SHA256SUMS.txt。
 
-          本定制版未接管自动更新签名密钥，不提供 latest.json 自动更新清单；本地版本高于原版 v$baseline，不会被原版自动更新覆盖。后续更新请从本仓库 Releases 手动下载。
+          安装版与便携版均优先自动下载增量更新：安装版使用 CustomUpgrade-Setup.exe（校验失败回退完整安装包），便携版按本仓库 Release 的签名清单 latest.json 复用本地相同分片，仅下载差异分片；两版均不会再被原版自动更新覆盖。
 
           安装包未做代码签名，首次运行可能被 Windows SmartScreen 提示，请选择保留并运行。
           "@
             $notes | Set-Content -LiteralPath "$env:RUNNER_TEMP/release-notes.md" -Encoding utf8
+          }
+
+      - name: Prepare signed portable update manifest
+        shell: pwsh
+        env:
+          TANGLI_UPDATE_KEY: ${{ secrets.TANGLI_UPDATE_PRIVATE_KEY }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:TANGLI_UPDATE_KEY) {
+            Write-Host 'TANGLI_UPDATE_PRIVATE_KEY is not configured; portable signed manifest skipped.'
+            exit 0
+          }
+          # 私钥仅存在于 CI secret 与仓库外的临时文件，绝不随发行产物上传。
+          $keyFile = Join-Path $env:RUNNER_TEMP 'tangli-update-key.pem'
+          $key = $env:TANGLI_UPDATE_KEY
+          if ($key -notmatch 'BEGIN PRIVATE KEY') { $key = $key -replace '\\n', "`n" }
+          [System.IO.File]::WriteAllText($keyFile, $key.TrimEnd() + "`n")
+          try {
+            node tools/prepare-domestic-update.cjs build "dist/Tangli-v$env:TANGLI_VERSION-Windows-x64.exe" "$env:TANGLI_VERSION" "dist/portable-update-v$env:TANGLI_VERSION" $keyFile "docs/releases/v$env:TANGLI_VERSION.md"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item -LiteralPath $keyFile -Force -ErrorAction SilentlyContinue
           }
 
       - name: Create or update release
@@ -120,6 +142,10 @@ jobs:
             "dist/Tangli-v$env:TANGLI_VERSION-CustomUpgrade-Setup.exe",
             "dist/SHA256SUMS-Upgrade-v$env:TANGLI_VERSION.txt"
           )
+          $manifestDir = "dist/portable-update-v$env:TANGLI_VERSION"
+          if (Test-Path -LiteralPath $manifestDir) {
+            $assets += @(Get-ChildItem -LiteralPath $manifestDir -File | ForEach-Object { $_.FullName })
+          }
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) {
             gh release create $tag --title "塘里 $env:TANGLI_VERSION · 本地定制版" --notes-file "$env:RUNNER_TEMP/release-notes.md" --target main @assets

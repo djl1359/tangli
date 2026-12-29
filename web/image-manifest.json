@@ -1,0 +1,756 @@
+{
+  "version": 1,
+  "quality": 0.94,
+  "stats": {
+    "images": 107,
+    "converted": 106,
+    "skipped": 1,
+    "originalBytes": 92792910,
+    "totalAssetBytes": 22333540,
+    "savedBytes": 70459370
+  },
+  "files": {
+    "assets/koi-gold.png": {
+      "webp": "assets/koi-gold.webp",
+      "width": 1280,
+      "height": 720,
+      "originalBytes": 797575,
+      "webpBytes": 104640
+    },
+    "assets/koi-kohaku.png": {
+      "webp": "assets/koi-kohaku.webp",
+      "width": 1280,
+      "height": 720,
+      "originalBytes": 636990,
+      "webpBytes": 73452
+    },
+    "assets/koi-redwhite.png": {
+      "webp": "assets/koi-redwhite.webp",
+      "width": 1280,
+      "height": 720,
+      "originalBytes": 645644,
+      "webpBytes": 73688
+    },
+    "assets/koi-sanke.png": {
+      "webp": "assets/koi-sanke.webp",
+      "width": 1280,
+      "height": 720,
+      "originalBytes": 616145,
+      "webpBytes": 75072
+    },
+    "assets/lotus-flower.png": {
+      "webp": "assets/lotus-flower.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 798892,
+      "webpBytes": 88260
+    },
+    "assets/lotus-pad.png": {
+      "webp": "assets/lotus-pad.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 1041096,
+      "webpBytes": 149296
+    },
+    "bed.jpg": {
+      "webp": "bed.webp",
+      "width": 1280,
+      "height": 720,
+      "originalBytes": 429807,
+      "webpBytes": 308840
+    },
+    "boss-climb-v3.png": {
+      "webp": "boss-climb-v3.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1084757,
+      "webpBytes": 327488
+    },
+    "boss-floral-climb-v1.png": {
+      "webp": "boss-floral-climb-v1.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1468130,
+      "webpBytes": 512718
+    },
+    "boss-floral-cycle-v1.png": {
+      "webp": "boss-floral-cycle-v1.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1461524,
+      "webpBytes": 486706
+    },
+    "boss-floral-cycle-v2.png": {
+      "webp": "boss-floral-cycle-v2.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1338352,
+      "webpBytes": 395658
+    },
+    "boss-floral-dance-more-v1.png": {
+      "webp": "boss-floral-dance-more-v1.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1041058,
+      "webpBytes": 357252
+    },
+    "boss-floral-dance-v1.png": {
+      "webp": "boss-floral-dance-v1.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1097132,
+      "webpBytes": 411092
+    },
+    "boss-floral-dive-v1.png": {
+      "webp": "boss-floral-dive-v1.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1200645,
+      "webpBytes": 401218
+    },
+    "boss-floral-dive-v2.png": {
+      "webp": "boss-floral-dive-v2.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1220259,
+      "webpBytes": 368718
+    },
+    "boss-floral-foot-v1.png": {
+      "webp": "boss-floral-foot-v1.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1066367,
+      "webpBytes": 347886
+    },
+    "boss-floral-foot-v2.png": {
+      "webp": "boss-floral-foot-v2.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 953575,
+      "webpBytes": 294522
+    },
+    "boss-floral-relax-v1.png": {
+      "webp": "boss-floral-relax-v1.webp",
+      "width": 1024,
+      "height": 1536,
+      "originalBytes": 1980448,
+      "webpBytes": 313450
+    },
+    "boss-floral-relax-v2.png": {
+      "webp": "boss-floral-relax-v2.webp",
+      "width": 1024,
+      "height": 1536,
+      "originalBytes": 1865787,
+      "webpBytes": 238732
+    },
+    "boss-floral-scratch-v1.png": {
+      "webp": "boss-floral-scratch-v1.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1179007,
+      "webpBytes": 362360
+    },
+    "boss-floral-scratch-v2.png": {
+      "webp": "boss-floral-scratch-v2.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1091443,
+      "webpBytes": 314898
+    },
+    "boss-floral-sitting-v1.png": {
+      "webp": "boss-floral-sitting-v1.webp",
+      "width": 1024,
+      "height": 1536,
+      "originalBytes": 2228044,
+      "webpBytes": 386544
+    },
+    "boss-floral-swim-cycle-v1.png": {
+      "webp": "boss-floral-swim-cycle-v1.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1057827,
+      "webpBytes": 350130
+    },
+    "boss-floral-water-v1.png": {
+      "webp": "boss-floral-water-v1.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1185502,
+      "webpBytes": 396896
+    },
+    "boss-floral-water-v2.png": {
+      "webp": "boss-floral-water-v2.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1002484,
+      "webpBytes": 300696
+    },
+    "boss-foot-wiggle-v3.png": {
+      "webp": "boss-foot-wiggle-v3.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 813698,
+      "webpBytes": 251388
+    },
+    "boss-lying.png": {
+      "webp": "boss-lying.webp",
+      "width": 1024,
+      "height": 1536,
+      "originalBytes": 1650170,
+      "webpBytes": 189832
+    },
+    "boss-mermaid-v1.png": {
+      "webp": "boss-mermaid-v1.webp",
+      "width": 1254,
+      "height": 1254,
+      "originalBytes": 752783,
+      "webpBytes": 185374
+    },
+    "boss-mermaid-v2.png": {
+      "webp": "boss-mermaid-v2.webp",
+      "width": 1254,
+      "height": 1254,
+      "originalBytes": 711109,
+      "webpBytes": 171460
+    },
+    "boss-relax-v3.png": {
+      "webp": "boss-relax-v3.webp",
+      "width": 1024,
+      "height": 1536,
+      "originalBytes": 1680645,
+      "webpBytes": 187746
+    },
+    "boss-scratch-v3.png": {
+      "webp": "boss-scratch-v3.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 868041,
+      "webpBytes": 275396
+    },
+    "boss-show-dance-more-v1.png": {
+      "webp": "boss-show-dance-more-v1.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 875184,
+      "webpBytes": 334456
+    },
+    "boss-show-dance-v1.png": {
+      "webp": "boss-show-dance-v1.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1083206,
+      "webpBytes": 485424
+    },
+    "boss-show-dive-v2.png": {
+      "webp": "boss-show-dive-v2.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1071236,
+      "webpBytes": 375954
+    },
+    "boss-sit-cycle-v3.png": {
+      "webp": "boss-sit-cycle-v3.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1100932,
+      "webpBytes": 356186
+    },
+    "boss-sit-cycle.png": {
+      "webp": "boss-sit-cycle.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 857170,
+      "webpBytes": 271414
+    },
+    "boss-sitting.png": {
+      "webp": "boss-sitting.webp",
+      "width": 1024,
+      "height": 1536,
+      "originalBytes": 1953970,
+      "webpBytes": 271762
+    },
+    "boss-swim-cycle-v2.png": {
+      "webp": "boss-swim-cycle-v2.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 947842,
+      "webpBytes": 336480
+    },
+    "boss-swim.png": {
+      "webp": "boss-swim.webp",
+      "width": 1024,
+      "height": 1536,
+      "originalBytes": 1677318,
+      "webpBytes": 202384
+    },
+    "boss-transition.png": {
+      "webp": "boss-transition.webp",
+      "width": 1024,
+      "height": 1536,
+      "originalBytes": 1835260,
+      "webpBytes": 241594
+    },
+    "boss-water-v3.png": {
+      "webp": "boss-water-v3.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 916293,
+      "webpBytes": 317468
+    },
+    "dock/grain.png": {
+      "webp": "dock/grain.webp",
+      "width": 64,
+      "height": 64,
+      "originalBytes": 4228,
+      "webpBytes": 3966
+    },
+    "fish-betta.png": {
+      "webp": "fish-betta.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 977878,
+      "webpBytes": 252974
+    },
+    "fish-crucian.png": {
+      "webp": "fish-crucian.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1285092,
+      "webpBytes": 217700
+    },
+    "fish-goldfish.png": {
+      "webp": "fish-goldfish.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1596400,
+      "webpBytes": 421182
+    },
+    "fish-grasscarp.png": {
+      "webp": "fish-grasscarp.webp",
+      "width": 2172,
+      "height": 724,
+      "originalBytes": 1253722,
+      "webpBytes": 237540
+    },
+    "fish-guppy.png": {
+      "webp": "fish-guppy.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 696221,
+      "webpBytes": 192420
+    },
+    "fish-ranchu.png": {
+      "webp": "fish-ranchu.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1539247,
+      "webpBytes": 352194
+    },
+    "friend-beauty-casual-mermaid-v1.png": {
+      "webp": "friend-beauty-casual-mermaid-v1.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 519601,
+      "webpBytes": 85562
+    },
+    "friend-beauty-casual-reaction-rig-v1.png": {
+      "webp": "friend-beauty-casual-reaction-rig-v1.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 453637,
+      "webpBytes": 85522
+    },
+    "friend-beauty-casual-reaction-v1.png": {
+      "webp": "friend-beauty-casual-reaction-v1.webp",
+      "width": 1536,
+      "height": 768,
+      "originalBytes": 692555,
+      "webpBytes": 145528
+    },
+    "friend-beauty-casual-rest-v1.png": {
+      "webp": "friend-beauty-casual-rest-v1.webp",
+      "width": 1024,
+      "height": 1536,
+      "originalBytes": 1006998,
+      "webpBytes": 154948
+    },
+    "friend-beauty-casual-swim-cycle-v1.png": {
+      "webp": "friend-beauty-casual-swim-cycle-v1.webp",
+      "width": 1536,
+      "height": 768,
+      "originalBytes": 564779,
+      "webpBytes": 118740
+    },
+    "friend-beauty-casual-swim-v1.png": {
+      "webp": "friend-beauty-casual-swim-v1.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 397375,
+      "webpBytes": 70666
+    },
+    "friend-beauty-merfolk-mermaid-v1.png": {
+      "webp": "friend-beauty-merfolk-mermaid-v1.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 528265,
+      "webpBytes": 112916
+    },
+    "friend-beauty-merfolk-reaction-rig-v1.png": {
+      "webp": "friend-beauty-merfolk-reaction-rig-v1.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 504466,
+      "webpBytes": 97206
+    },
+    "friend-beauty-merfolk-reaction-v1.png": {
+      "webp": "friend-beauty-merfolk-reaction-v1.webp",
+      "width": 1536,
+      "height": 768,
+      "originalBytes": 794486,
+      "webpBytes": 178832
+    },
+    "friend-beauty-merfolk-rest-v1.png": {
+      "webp": "friend-beauty-merfolk-rest-v1.webp",
+      "width": 1024,
+      "height": 1536,
+      "originalBytes": 1196597,
+      "webpBytes": 217040
+    },
+    "friend-beauty-merfolk-swim-cycle-v1.png": {
+      "webp": "friend-beauty-merfolk-swim-cycle-v1.webp",
+      "width": 1536,
+      "height": 768,
+      "originalBytes": 712289,
+      "webpBytes": 217880
+    },
+    "friend-beauty-merfolk-swim-v1.png": {
+      "webp": "friend-beauty-merfolk-swim-v1.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 331280,
+      "webpBytes": 99536
+    },
+    "friend-beauty-mermaid-v1.png": {
+      "webp": "friend-beauty-mermaid-v1.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 527850,
+      "webpBytes": 111228
+    },
+    "friend-beauty-reaction-rig-v1.png": {
+      "webp": "friend-beauty-reaction-rig-v1.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 387988,
+      "webpBytes": 65608
+    },
+    "friend-beauty-reaction-v1.png": {
+      "webp": "friend-beauty-reaction-v1.webp",
+      "width": 1536,
+      "height": 768,
+      "originalBytes": 676538,
+      "webpBytes": 135974
+    },
+    "friend-beauty-rest-v1.png": {
+      "webp": "friend-beauty-rest-v1.webp",
+      "width": 1024,
+      "height": 1536,
+      "originalBytes": 983770,
+      "webpBytes": 159018
+    },
+    "friend-beauty-swim-cycle-v1.png": {
+      "webp": "friend-beauty-swim-cycle-v1.webp",
+      "width": 1536,
+      "height": 768,
+      "originalBytes": 484023,
+      "webpBytes": 107676
+    },
+    "friend-beauty-swim-v1.png": {
+      "webp": "friend-beauty-swim-v1.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 374061,
+      "webpBytes": 62438
+    },
+    "friend-beauty-swimsuit-mermaid-v1.png": {
+      "webp": "friend-beauty-swimsuit-mermaid-v1.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 425351,
+      "webpBytes": 73004
+    },
+    "friend-beauty-swimsuit-reaction-rig-v1.png": {
+      "webp": "friend-beauty-swimsuit-reaction-rig-v1.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 402086,
+      "webpBytes": 72830
+    },
+    "friend-beauty-swimsuit-reaction-v1.png": {
+      "webp": "friend-beauty-swimsuit-reaction-v1.webp",
+      "width": 1536,
+      "height": 768,
+      "originalBytes": 714778,
+      "webpBytes": 151408
+    },
+    "friend-beauty-swimsuit-rest-v1.png": {
+      "webp": "friend-beauty-swimsuit-rest-v1.webp",
+      "width": 1024,
+      "height": 1536,
+      "originalBytes": 947375,
+      "webpBytes": 146258
+    },
+    "friend-beauty-swimsuit-swim-cycle-v1.png": {
+      "webp": "friend-beauty-swimsuit-swim-cycle-v1.webp",
+      "width": 1536,
+      "height": 768,
+      "originalBytes": 541779,
+      "webpBytes": 111070
+    },
+    "friend-beauty-swimsuit-swim-v1.png": {
+      "webp": "friend-beauty-swimsuit-swim-v1.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 395523,
+      "webpBytes": 70780
+    },
+    "friend-black-reaction-rig-v1.png": {
+      "webp": "friend-black-reaction-rig-v1.webp",
+      "width": 1254,
+      "height": 1254,
+      "originalBytes": 559348,
+      "webpBytes": 111216
+    },
+    "friend-black-reaction-v1.png": {
+      "webp": "friend-black-reaction-v1.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1036014,
+      "webpBytes": 336006
+    },
+    "friend-black-rest-v1.png": {
+      "webp": "friend-black-rest-v1.webp",
+      "width": 1024,
+      "height": 1536,
+      "originalBytes": 1614976,
+      "webpBytes": 201372
+    },
+    "friend-black-swim-cycle-v2.png": {
+      "webp": "friend-black-swim-cycle-v2.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 821185,
+      "webpBytes": 256814
+    },
+    "friend-black-swim-v1.png": {
+      "webp": "friend-black-swim-v1.webp",
+      "width": 1254,
+      "height": 1254,
+      "originalBytes": 573040,
+      "webpBytes": 109160
+    },
+    "friend-floral-dive-v1.png": {
+      "webp": "friend-floral-dive-v1.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1310689,
+      "webpBytes": 416444
+    },
+    "friend-floral-reaction-v1.png": {
+      "webp": "friend-floral-reaction-v1.webp",
+      "width": 1254,
+      "height": 1254,
+      "originalBytes": 893135,
+      "webpBytes": 233664
+    },
+    "friend-floral-rest-v1.png": {
+      "webp": "friend-floral-rest-v1.webp",
+      "width": 1024,
+      "height": 1536,
+      "originalBytes": 1953291,
+      "webpBytes": 288638
+    },
+    "friend-floral-swim-cycle-v1.png": {
+      "webp": "friend-floral-swim-cycle-v1.webp",
+      "width": 1774,
+      "height": 887,
+      "originalBytes": 1167746,
+      "webpBytes": 398818
+    },
+    "friend-floral-swim-v1.png": {
+      "webp": "friend-floral-swim-v1.webp",
+      "width": 1254,
+      "height": 1254,
+      "originalBytes": 864710,
+      "webpBytes": 227354
+    },
+    "friend-mermaid-v1.png": {
+      "webp": "friend-mermaid-v1.webp",
+      "width": 1254,
+      "height": 1254,
+      "originalBytes": 747041,
+      "webpBytes": 191584
+    },
+    "friend-mermaid-v2.png": {
+      "webp": "friend-mermaid-v2.webp",
+      "width": 1254,
+      "height": 1254,
+      "originalBytes": 706659,
+      "webpBytes": 175404
+    },
+    "friend-relax-v1.png": {
+      "webp": "friend-relax-v1.webp",
+      "width": 1024,
+      "height": 1536,
+      "originalBytes": 1771055,
+      "webpBytes": 214438
+    },
+    "friend-swim-prone-v2.png": {
+      "webp": "friend-swim-prone-v2.webp",
+      "width": 1254,
+      "height": 1254,
+      "originalBytes": 645945,
+      "webpBytes": 139976
+    },
+    "friend-swim-v1.png": {
+      "webp": "friend-swim-v1.webp",
+      "width": 1254,
+      "height": 1254,
+      "originalBytes": 668616,
+      "webpBytes": 150366
+    },
+    "frog-leap.png": {
+      "webp": "frog-leap.webp",
+      "width": 200,
+      "height": 141,
+      "originalBytes": 35129,
+      "webpBytes": 14664
+    },
+    "frog-sit.png": {
+      "webp": "frog-sit.webp",
+      "width": 200,
+      "height": 170,
+      "originalBytes": 66059,
+      "webpBytes": 20378
+    },
+    "lotus-autumn-leaf.png": {
+      "webp": "lotus-autumn-leaf.webp",
+      "width": 1292,
+      "height": 1218,
+      "originalBytes": 2863688,
+      "webpBytes": 736824
+    },
+    "lotus-bloom.jpg": {
+      "webp": "lotus-bloom.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 199673,
+      "webpBytes": 116840
+    },
+    "lotus-bud.png": {
+      "webp": "lotus-bud.webp",
+      "width": 1315,
+      "height": 1196,
+      "originalBytes": 1110057,
+      "webpBytes": 243222
+    },
+    "lotus-flower.jpg": {
+      "webp": "lotus-flower.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 202868,
+      "webpBytes": 118408
+    },
+    "lotus-leaf-b.jpg": {
+      "webp": "lotus-leaf-b.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 238567,
+      "webpBytes": 166376
+    },
+    "lotus-leaf.jpg": {
+      "webp": "lotus-leaf.webp",
+      "width": 1024,
+      "height": 1024,
+      "originalBytes": 241172,
+      "webpBytes": 156264
+    },
+    "lotus-seedpod.png": {
+      "webp": "lotus-seedpod.webp",
+      "width": 1536,
+      "height": 1024,
+      "originalBytes": 2076059,
+      "webpBytes": 350600
+    },
+    "lucky-egg/choice-egg.png": {
+      "webp": "lucky-egg/choice-egg.webp",
+      "width": 168,
+      "height": 144,
+      "originalBytes": 24850,
+      "webpBytes": 6580
+    },
+    "lucky-egg/choice-lotus.png": {
+      "webp": "lucky-egg/choice-lotus.webp",
+      "width": 168,
+      "height": 144,
+      "originalBytes": 28829,
+      "webpBytes": 7564
+    },
+    "lucky-egg/choice-pod.png": {
+      "webp": "lucky-egg/choice-pod.webp",
+      "width": 168,
+      "height": 144,
+      "originalBytes": 35243,
+      "webpBytes": 8564
+    },
+    "pond-bed.jpg": {
+      "webp": "pond-bed.webp",
+      "width": 1280,
+      "height": 720,
+      "originalBytes": 383166,
+      "webpBytes": 286862
+    },
+    "turtle-box.png": {
+      "webp": "turtle-box.webp",
+      "width": 360,
+      "height": 226,
+      "originalBytes": 123118,
+      "webpBytes": 34752
+    },
+    "turtle-mutica.png": {
+      "webp": "turtle-mutica.webp",
+      "width": 360,
+      "height": 226,
+      "originalBytes": 128958,
+      "webpBytes": 36594
+    },
+    "turtle-reeves.png": {
+      "webp": "turtle-reeves.webp",
+      "width": 360,
+      "height": 225,
+      "originalBytes": 123424,
+      "webpBytes": 33816
+    },
+    "turtle-softshell.png": {
+      "webp": "turtle-softshell.webp",
+      "width": 360,
+      "height": 222,
+      "originalBytes": 108670,
+      "webpBytes": 30912
+    },
+    "turtle-spotted.png": {
+      "webp": "turtle-spotted.webp",
+      "width": 360,
+      "height": 226,
+      "originalBytes": 120451,
+      "webpBytes": 34120
+    },
+    "turtle.png": {
+      "webp": "turtle.webp",
+      "width": 360,
+      "height": 225,
+      "originalBytes": 132088,
+      "webpBytes": 36966
+    }
+  }
+}

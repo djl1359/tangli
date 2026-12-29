@@ -550,3 +550,14 @@ test("failed restart restores the original executable", { skip: process.platform
   assert.equal(await fs.promises.readFile(target, "utf8"), "previous executable");
   assert.equal((await fs.promises.readdir(root)).some((name) => name.startsWith(".tangli-previous-")), false);
 });
+
+test("签名清单下载地址跟随 channel.repository，尚未发布清单时视为暂无更新", async () => {
+  const fx = domesticFixture("1.5.3");
+  const channel = { ...fx.channel, repository: "https://github.com/djl1359/tangli",
+    feedUrls: ["https://github.com/djl1359/tangli/releases/latest/download/latest.json"] };
+  const release = parseDomesticRelease(fx.envelope, "1.5.2", channel);
+  assert.equal(release.url, "https://github.com/djl1359/tangli/releases/download/v1.5.3/Tangli-v1.5.3-Windows-x64.exe");
+  assert.equal(release.releaseURL, "https://github.com/djl1359/tangli/releases/tag/v1.5.3");
+  const found = await checkForUpdate(async () => new Response("", { status: 404 }), "1.5.2", 1000, channel);
+  assert.equal(found, null);
+});

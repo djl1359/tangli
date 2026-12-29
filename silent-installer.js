@@ -12,6 +12,8 @@ const TRUSTED_REPOSITORIES = Object.freeze([
 ]);
 
 const SETUP_NAME = /^Tangli-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-Setup\.exe$/;
+// 增量升级包：仅替换 app.asar 与 unpacked/dock，校验见 SHA256SUMS-Upgrade-v<版本>.txt。
+const UPGRADE_NAME = /^Tangli-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-CustomUpgrade-Setup\.exe$/;
 
 function normalizeVersion(value) {
   return String(value == null ? "" : value).trim().replace(/^v/i, "");
@@ -51,7 +53,35 @@ function setupDownload(repository, version, flavor = "custom") {
     checksumURL: `${repo}/releases/download/v${tag}/SHA256SUMS.txt`,
     releaseURL: `${repo}/releases/tag/v${tag}`,
     flavor: flavor === "original" ? "original" : "custom",
+    kind: "full-setup",
   });
+}
+
+// 定制版增量升级包：同一受信任 Release 下的小体积 NSIS 升级包。
+function customUpgradeDownload(repository, version) {
+  const repo = trustedRepository(repository);
+  const tag = strictVersion(version);
+  if (!repo || !tag) return null;
+  const name = `Tangli-v${tag}-CustomUpgrade-Setup.exe`;
+  return Object.freeze({
+    repository: repo,
+    version: tag,
+    name,
+    url: `${repo}/releases/download/v${tag}/${name}`,
+    checksumURL: `${repo}/releases/download/v${tag}/SHA256SUMS-Upgrade-v${tag}.txt`,
+    releaseURL: `${repo}/releases/tag/v${tag}`,
+    flavor: "custom",
+    kind: "custom-upgrade",
+  });
+}
+
+// 更新顺序：定制版优先增量包，缺失或校验失败再回退完整安装版；原版永不生成安装目标。
+function installerPlans(repository, version, { target = "custom", preferIncremental = true } = {}) {
+  const full = setupDownload(repository, version, target === "original" ? "original" : "custom");
+  if (!full) return Object.freeze([]);
+  const incremental = preferIncremental !== false && target !== "original"
+    ? customUpgradeDownload(repository, version) : null;
+  return Object.freeze(incremental ? [incremental, full] : [full]);
 }
 
 function checksumFor(text, name) {
@@ -63,23 +93,48 @@ function checksumFor(text, name) {
   return "";
 }
 
-function isTrustedSetupURL(url) {
+function isTrustedAssetURL(url, namePattern) {
   const text = String(url || "");
   if (!text.startsWith("https://")) return false;
   for (const repo of TRUSTED_REPOSITORIES) {
     if (!text.startsWith(`${repo}/releases/download/`)) continue;
-    return SETUP_NAME.test(text.slice(text.lastIndexOf("/") + 1));
+    return namePattern.test(text.slice(text.lastIndexOf("/") + 1));
   }
   return false;
+}
+
+function isTrustedSetupURL(url) {
+  return isTrustedAssetURL(url, SETUP_NAME);
+}
+
+function isTrustedUpgradeURL(url) {
+  return isTrustedAssetURL(url, UPGRADE_NAME);
+}
+
+function isTrustedInstallerURL(url) {
+  return isTrustedSetupURL(url) || isTrustedUpgradeURL(url);
+}
+
+// 增量包由 NSIS 模板按 /TANGLI_INSTALL_DIR 定位安装目录，必须与助手探测的目录一致。
+function silentInstallerArgs(sourceName, installDir) {
+  const args = ["/S"];
+  if (UPGRADE_NAME.test(String(sourceName || ""))) {
+    const dir = String(installDir || "").trim();
+    if (!dir) throw new Error("缺少安装目录");
+    args.push(`/TANGLI_INSTALL_DIR="${dir}"`);
+  }
+  return Object.freeze(args);
 }
 
 function downloadPaths(tempRoot, version, suffix) {
   const tag = strictVersion(version);
   if (!tag) return null;
   const dir = path.join(tempRoot, `tangli-silent-${tag}-${suffix}`);
+  const installer = path.join(dir, "setup.exe");
   return Object.freeze({
     dir,
-    setup: path.join(dir, "setup.exe"),
+    setup: installer,
+    installer,
     checksum: path.join(dir, "SHA256SUMS.txt"),
     helper: path.join(dir, "silent-install.ps1"),
     status: path.join(dir, "install-status.json"),
@@ -97,13 +152,19 @@ function writeStatus(file, status, extra = {}) {
 module.exports = {
   TRUSTED_REPOSITORIES,
   SETUP_NAME,
+  UPGRADE_NAME,
   normalizeVersion,
   strictVersion,
   trustedRepository,
   latestReleaseApiURL,
   setupDownload,
+  customUpgradeDownload,
+  installerPlans,
   checksumFor,
   isTrustedSetupURL,
+  isTrustedUpgradeURL,
+  isTrustedInstallerURL,
+  silentInstallerArgs,
   downloadPaths,
   writeStatus,
 };

@@ -4,6 +4,7 @@
   [Parameter(Mandatory = $true)][string]$Sha256,
   [Parameter(Mandatory = $true)][string]$ReadyToken,
   [string]$InstallDir = "",
+  [switch]$IncrementalUpgrade,
   [string]$HandoffFile = "",
   [string]$CancelFile = "",
   [string]$CommitFile = "",
@@ -123,9 +124,12 @@ try {
   Start-Sleep -Milliseconds 800
 
   # NSIS 静默安装：/S 不显示任何窗口与完成页。
+  # 增量升级包不携带安装目录，必须显式传入 /TANGLI_INSTALL_DIR，与助手探测的目录一致。
   Set-Progress '正在安装新版本…'
   Save-Status 'installing'
-  $installer = Start-Process -FilePath $sourcePath -ArgumentList '/S' -WorkingDirectory ([System.IO.Path]::GetDirectoryName($sourcePath)) -PassThru -Wait
+  $nsisArgs = @('/S')
+  if ($IncrementalUpgrade) { $nsisArgs += '/TANGLI_INSTALL_DIR="' + $installPath + '"' }
+  $installer = Start-Process -FilePath $sourcePath -ArgumentList $nsisArgs -WorkingDirectory ([System.IO.Path]::GetDirectoryName($sourcePath)) -PassThru -Wait
   if ($installer.ExitCode -ne 0) { throw ('安装程序未成功完成（代码 ' + $installer.ExitCode + '）。') }
   if (-not [System.IO.File]::Exists($targetExe)) { throw '安装后未找到主程序。' }
 

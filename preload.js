@@ -120,6 +120,15 @@ contextBridge.exposeInMainWorld("appVersions", {
   get: () => ipcRenderer.invoke("app:versions"),
 });
 
+contextBridge.exposeInMainWorld("diagnostics", {
+  open: () => ipcRenderer.invoke("diagnostics:open"),
+});
+
+contextBridge.exposeInMainWorld("appSettings", {
+  export: () => ipcRenderer.invoke("settings:export"),
+  import: () => ipcRenderer.invoke("settings:import"),
+});
+
 contextBridge.exposeInMainWorld("scenePreview", {
   state: () => ipcRenderer.invoke("scene:preview-state"),
   set: (key, value) => ipcRenderer.send("scene:preview", key, value),
@@ -129,6 +138,8 @@ contextBridge.exposeInMainWorld("scenePreview", {
 
 contextBridge.exposeInMainWorld("desktopTools", {
   open: (action) => ipcRenderer.send("desktop-tools:open", action),
+  arrangeIcons: () => ipcRenderer.invoke("desktop:arrange-icons"),
+  restoreIconPositions: () => ipcRenderer.invoke("desktop:restore-icons"),
   editTask: () => ipcRenderer.invoke("journal:edit"),
   // Desktop mode cannot deliver real keystrokes to the wallpaper window, so
   // text fields are edited in a small focused window instead.

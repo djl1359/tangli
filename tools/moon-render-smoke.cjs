@@ -84,8 +84,10 @@ app.whenReady().then(async () => {
     for (const [mode, hour] of cases) {
       results.push(await win.webContents.executeJavaScript(`window.__moonProbe(${JSON.stringify(mode)}, ${hour})`));
     }
+    // 满月时四向都应完整；auto 模式跟随真实月相，非满月时月盘本身有明暗边界，
+    // 只需确认月盘中心未被荷叶遮罩硬切。
     const ok = results.every((r) => !r.error && r.coverRatio > 0.05 && r.fade > 0.1 &&
-      Object.values(r.alpha).every((a) => a > 180));
+      (r.illum > 0.95 ? Object.values(r.alpha).every((a) => a > 180) : r.alpha.center > 180));
     console.log(JSON.stringify({ ok, software: process.argv.includes("--software"), temp, results }));
     if (win && !win.isDestroyed()) win.destroy();
     app.exit(ok ? 0 : 1);

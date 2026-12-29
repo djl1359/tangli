@@ -127,3 +127,11 @@ body {
 .btn.ghost:hover { background: var(--teal-soft); border-color: rgba(30, 78, 70, 0.3); }
 .btn.close-btn { flex: 0 0 84px; background: var(--teal); color: #fff; border-color: var(--teal); }
 .btn.close-btn:hover { background: #163f38; }
+
+/* 无障碍：可见键盘焦点 */
+button:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid #3f8a67;
+  outline-offset: 2px;
+}

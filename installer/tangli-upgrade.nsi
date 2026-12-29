@@ -128,10 +128,26 @@ Section "升级"
   !endif
 
   IfFileExists "$BackupDir\app.asar" 0 backupOk
-    IfSilent +2 0
-    MessageBox MB_OK|MB_ICONEXCLAMATION "检测到已有升级备份，请先通过卸载升级包回退，或删除备份目录后重试。"
-    SetErrorLevel 1
-    Abort
+    !ifdef TANGLI_MODE_CUSTOM
+      ; 连续增量升级：将上一份备份轮转为 *-prev（只保留最近两份），
+      ; 保证升级到下一个定制版时不会被旧备份阻断，同时仍可回退。
+      IfFileExists "$BackupDir-prev" 0 rotateBackup
+        RMDir /r "$BackupDir-prev"
+      rotateBackup:
+      ClearErrors
+      Rename "$BackupDir" "$BackupDir-prev"
+      ${If} ${Errors}
+        IfSilent +2 0
+        MessageBox MB_OK|MB_ICONEXCLAMATION "无法轮转旧备份，请先完全退出塘里后重试。"
+        SetErrorLevel 1
+        Abort
+      ${EndIf}
+    !else
+      IfSilent +2 0
+      MessageBox MB_OK|MB_ICONEXCLAMATION "检测到已有升级备份，请先通过卸载升级包回退，或删除备份目录后重试。"
+      SetErrorLevel 1
+      Abort
+    !endif
   backupOk:
   CreateDirectory "$BackupDir"
   ClearErrors

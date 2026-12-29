@@ -607,6 +607,8 @@ input[type="range"] { width: 100%; accent-color: var(--teal); }
 .outfit-setting[hidden] { display: none; }
 .outfit-setting legend { padding: 0 5px; font-size: 13px; font-weight: 650; }
 .version-info { margin: 10px 0 4px; padding: 9px 14px; border: 1px solid rgba(83,130,100,.18); border-radius: 14px; background: rgba(83,130,100,.06); color: #4a6353; }
+.new-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: #d97736; color: #fff; font-size: 10px; font-weight: 700; line-height: 1.5; vertical-align: middle; letter-spacing: .02em; }
+.fish-tab .new-badge { margin-left: 4px; }
 .version-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; line-height: 1.9; }
 .version-row strong { font-weight: 650; color: #294635; font-variant-numeric: tabular-nums; }
 .outfit-setting > div { display: flex; flex-wrap: wrap; gap: 10px 18px; }
@@ -684,3 +686,14 @@ input[type="range"] { width: 100%; accent-color: var(--teal); }
 
 /* 平铺桌面模式：农历行的透明命中代理（仅用于注册控件区域，不拦截事件） */
 .solar-term-hit { position: fixed; z-index: 0; visibility: hidden; pointer-events: none; }
+
+/* 无障碍：键盘 Tab 可见焦点样式（隐藏面板由 .hidden / [hidden] 自动跳过） */
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid #3f8a67;
+  outline-offset: 2px;
+}
+.fish-tabs [role="tab"]:focus-visible { outline-offset: -2px; }

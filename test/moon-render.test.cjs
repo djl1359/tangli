@@ -24,8 +24,14 @@ test("moon stays a complete disc across the foliage mask",
       for (const item of report.results) {
         assert.ok(item.coverRatio > 0.05, "Foliage mask must be active");
         assert.ok(item.fade > 0.1, "Moon must be visible");
-        for (const [where, alpha] of Object.entries(item.alpha)) {
-          assert.ok(alpha > 180, `${item.mode}@${item.hour} ${where} alpha=${alpha}`);
+        // 满月阶段四向都应完整；auto 模式跟随真实月相，非满月时月盘本身有明暗边界，
+        // 只校验月盘中心仍未被荷叶遮罩硬切。
+        if (item.illum > 0.95) {
+          for (const [where, alpha] of Object.entries(item.alpha)) {
+            assert.ok(alpha > 180, `${item.mode}@${item.hour} ${where} alpha=${alpha}`);
+          }
+        } else {
+          assert.ok(item.alpha.center > 180, `${item.mode}@${item.hour} center alpha=${item.alpha.center}`);
         }
       }
     } finally {

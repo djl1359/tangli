@@ -11,12 +11,12 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"))
 for (const file of ["updater.js", "update-feed.js", "update-settings.js", "update-channel.json", "portable-update.ps1"]) {
   if (!pkg.build.files.includes(file)) throw new Error(`更新模块未被打包：${file}`);
 }
-const legacy = JSON.parse(fs.readFileSync(path.join(root, "updates/latest.json"), "utf8"));
-const release = parseDomesticRelease(legacy, "0.0.0", settings);
-if (!release) throw new Error("旧版更新清单无效");
+const fixture = JSON.parse(fs.readFileSync(path.join(root, "updates", "custom-latest.json"), "utf8"));
+const release = parseDomesticRelease(fixture, "0.0.0", settings);
+if (!release) throw new Error("定制版更新清单无效");
 for (let index = 0; index < release.parts.length; index++) {
   const name = `${release.name}.part-${String(index + 1).padStart(3, "0")}`;
   const allowed = new Set(partURLs(settings, release.version, name));
-  if (!release.parts[index].urls.every((url) => allowed.has(url))) throw new Error("旧版清单的镜像地址与配置不一致");
+  if (!release.parts[index].urls.every((url) => allowed.has(url))) throw new Error("定制版清单的镜像地址与配置不一致");
 }
-console.log(JSON.stringify({ ok: true, mirrors: settings.mirrors.length, endpoints: settings.feedUrls.length, legacyVersion: release.version }));
+console.log(JSON.stringify({ ok: true, mirrors: settings.mirrors.length, endpoints: settings.feedUrls.length, fixtureVersion: release.version }));

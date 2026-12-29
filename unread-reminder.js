@@ -114,11 +114,12 @@ function createUnreadReminder(options) {
     },
 
     // 超时兜底：返回因超时而结束的来源列表。
-    expire(now) {
+    expire(now, options) {
       const t = Number.isFinite(now) ? now : Date.now();
+      const limit = Number.isFinite(options?.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : timeoutMs;
       const out = [];
       for (const [key, st] of states) {
-        if (st.unread && !st.ignored && t - st.since >= timeoutMs) {
+        if (st.unread && !st.ignored && t - st.since >= limit) {
           st.unread = false;
           st.ignored = false;
           st.since = 0;

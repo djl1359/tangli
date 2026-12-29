@@ -1,11 +1,11 @@
 {
-  "repository": "https://github.com/devin2255/bitan-pond",
-  "legacyBranch": "codex/boss-on-lotus",
+  "repository": "https://github.com/djl1359/tangli",
+  "legacyBranch": "main",
   "legacyPath": "updates/latest.json",
   "mirrors": [
     "https://gh-proxy.com",
     "https://ghproxy.net",
     "https://ghfast.top"
   ],
-  "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAfNdsnxtFXbjNAGpXLunvGMCPE7SCxBJJmp1rbqaPeZ0=\n-----END PUBLIC KEY-----\n"
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAqt/fIQ2xiFIQsHjz37voJnbcEgK9tyhuLONReWPqsVQ=\n-----END PUBLIC KEY-----\n"
 }

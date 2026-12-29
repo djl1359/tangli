@@ -36,11 +36,12 @@ function timedSignal(timeout) {
 
 function parseDomesticRelease(envelope, currentVersion, channel) {
   if (!channel || typeof channel.publicKey !== "string") throw new Error("更新签名公钥尚未配置");
+  const repository = httpsURL(channel.repository || REPOSITORY);
   const release = verifyFeed(envelope, channel.publicKey, { parseVersion, compareVersions, maxUpdateBytes: MAX_UPDATE_BYTES, currentVersion });
   if (!release) return null;
   return Object.freeze({ ...release,
-    url: `${REPOSITORY}/releases/download/${release.tag}/${release.name}`,
-    releaseURL: `${REPOSITORY}/releases/tag/${release.tag}`,
+    url: `${repository}/releases/download/${release.tag}/${release.name}`,
+    releaseURL: `${repository}/releases/tag/${release.tag}`,
   });
 }
 
@@ -68,6 +69,8 @@ async function checkFeed(fetch, currentVersion, timeout, channel, feedUrl) {
   const timer = timedSignal(timeout);
   try {
     const response = await fetch(url, { headers: { "User-Agent": "Tangli-Updater" }, cache: "no-store", signal: timer.signal });
+    // 定制版尚未为某个 Release 发布签名清单时返回 404，视为「暂无更新」而非故障。
+    if (response.status === 404) return null;
     if (!response.ok) throw new Error(`检查更新失败（HTTP ${response.status}）`);
     const envelope = await boundedJSON(response, MAX_MANIFEST_BYTES * 2);
     return parseDomesticRelease(envelope, currentVersion, channel);
@@ -88,7 +91,37 @@ async function checkForUpdate(fetch, currentVersion, timeout = 5000, channel = U
   throw results[0].reason;
 }
 
-async function downloadSource(fetch, file, parts, verified, timer, idleTimeout, onProgress) {
+// 便携版增量包：本地正在运行的便携 EXE 与已签名清单按同样的分片边界切分，
+// 只有哈希不同的分片才需要下载。返回可复用分片的索引；本地文件缺失、过短或
+// 任一分片被改动时，该分片一律重新下载，绝不降低签名清单的校验强度。
+async function reusableLocalParts(localFile, parts) {
+  if (!localFile) return [];
+  let handle;
+  try { handle = await fs.promises.open(localFile, "r"); }
+  catch (_) { return []; }
+  const reusable = [];
+  const buffer = Buffer.alloc(1024 * 1024);
+  try {
+    let offset = 0;
+    for (let index = 0; index < parts.length; index++) {
+      const size = parts[index].size;
+      const hash = crypto.createHash("sha256");
+      let read = 0;
+      while (read < size) {
+        const result = await handle.read(buffer, 0, Math.min(buffer.length, size - read), offset + read);
+        if (!result.bytesRead) break;
+        hash.update(buffer.subarray(0, result.bytesRead));
+        read += result.bytesRead;
+      }
+      if (read === size && hash.digest("hex") === parts[index].sha256) reusable.push(index);
+      offset += size;
+    }
+  } catch (_) { return reusable; }
+  finally { await handle.close().catch(() => {}); }
+  return reusable;
+}
+
+async function downloadSource(fetch, file, parts, verified, timer, idleTimeout, onProgress, options = {}) {
   const output = await fs.promises.open(file, "wx");
   const stop = new AbortController();
   const offsets = [];
@@ -147,9 +180,42 @@ async function downloadSource(fetch, file, parts, verified, timer, idleTimeout, 
     throw lastError || new Error("没有可用的更新下载地址");
   }
 
+  // 把已确认与签名清单一致的本地分片写入输出文件，其余分片才走网络下载。
+  // 复制失败时把这些分片退回下载队列，不影响最终的整体哈希校验。
+  const reusable = new Set(options.localFile ? await reusableLocalParts(options.localFile, parts) : []);
+  if (reusable.size) {
+    let local = null;
+    try {
+      local = await fs.promises.open(options.localFile, "r");
+      const buffer = Buffer.alloc(1024 * 1024);
+      for (const index of reusable) {
+        const size = parts[index].size;
+        let written = 0;
+        while (written < size) {
+          const result = await local.read(buffer, 0, Math.min(buffer.length, size - written), offsets[index] + written);
+          if (!result.bytesRead) throw new Error("本地程序分片读取失败");
+          let sent = 0;
+          while (sent < result.bytesRead) {
+            const out = await output.write(buffer, sent, result.bytesRead - sent, offsets[index] + written + sent);
+            if (!out.bytesWritten) throw new Error("无法写入更新包");
+            sent += out.bytesWritten;
+          }
+          written += result.bytesRead;
+        }
+        progress[index] = written; report();
+      }
+    } catch (_) {
+      for (const index of reusable) progress[index] = 0;
+      report();
+      reusable.clear();
+    } finally { if (local) await local.close().catch(() => {}); }
+  }
+  if (typeof options.onDelta === "function" && reusable.size) options.onDelta(reusable.size, parts.length);
+  const pending = parts.map((_part, index) => index).filter((index) => !reusable.has(index));
+
   async function worker() {
-    while (!stop.signal.aborted && next < parts.length) {
-      const index = next++;
+    while (!stop.signal.aborted && next < pending.length) {
+      const index = pending[next++];
       try { await downloadPart(parts[index], index); }
       catch (error) {
         if (!firstError) firstError = error;
@@ -160,7 +226,7 @@ async function downloadSource(fetch, file, parts, verified, timer, idleTimeout, 
   }
 
   try {
-    await Promise.all(Array.from({ length: Math.min(3, parts.length) }, () => worker()));
+    await Promise.all(Array.from({ length: Math.min(3, pending.length) }, () => worker()));
     if (firstError) throw firstError;
     await output.close(); closed = true;
     const hash = crypto.createHash("sha256");
@@ -178,7 +244,7 @@ async function downloadSource(fetch, file, parts, verified, timer, idleTimeout, 
 }
 
 async function downloadUpdate(fetch, release, { tempRoot = os.tmpdir(), onProgress = () => {}, timeout = null,
-  idleTimeout = 20000, channel = UPDATE_CHANNEL } = {}) {
+  idleTimeout = 20000, channel = UPDATE_CHANNEL, localFile = "", onDelta = () => {} } = {}) {
   // Every source, including GitHub itself, must be bound to our signed manifest.
   if (!release || !release.signedEnvelope) throw new Error("更新信息缺少项目签名");
   const verified = parseDomesticRelease(release.signedEnvelope, "0.0.0", channel);
@@ -189,12 +255,19 @@ async function downloadUpdate(fetch, release, { tempRoot = os.tmpdir(), onProgre
   let succeeded = false;
   try {
     const github = [{ urls: [verified.url], size: verified.size, sha256: verified.sha256 }];
-    const sources = verified.parts ? [verified.parts, github] : [github];
+    // 便携版优先下载「增量包」：只取与本地 EXE 不同的已签名分片；增量链路失败时
+    // 依次回退到全量分片与 GitHub 完整包，三级来源都受同一份签名清单约束。
+    const sources = verified.parts ? [
+      Object.freeze({ parts: verified.parts, localFile }),
+      Object.freeze({ parts: verified.parts, localFile: "" }),
+      Object.freeze({ parts: github, localFile: "" }),
+    ] : [Object.freeze({ parts: github, localFile: "" })];
     const errors = [];
     for (let sourceIndex = 0; sourceIndex < sources.length; sourceIndex++) {
       try {
         if (sourceIndex) onProgress(0);
-        await downloadSource(fetch, file, sources[sourceIndex], verified, timer, idleTimeout, onProgress);
+        await downloadSource(fetch, file, sources[sourceIndex].parts, verified, timer, idleTimeout, onProgress,
+          { localFile: sources[sourceIndex].localFile, onDelta });
         succeeded = true;
         return { file, dir, version: verified.version, sha256: verified.sha256 };
       } catch (error) {
@@ -213,4 +286,4 @@ async function downloadUpdate(fetch, release, { tempRoot = os.tmpdir(), onProgre
   }
 }
 
-module.exports = { MAX_UPDATE_BYTES, parseVersion, compareVersions, parseDomesticRelease, checkForUpdate, downloadUpdate };
+module.exports = { MAX_UPDATE_BYTES, parseVersion, compareVersions, parseDomesticRelease, checkForUpdate, downloadUpdate, reusableLocalParts };

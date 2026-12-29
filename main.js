@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, session, ipcMain, Tray, globalShortcut, nativeImage, screen, dialog, net, shell } = require("electron");
+const { app, BrowserWindow, Menu, session, protocol, ipcMain, Tray, globalShortcut, nativeImage, screen, dialog, net, shell } = require("electron");
 const { execFile, spawn, spawnSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
@@ -7,7 +7,7 @@ const crypto = require("crypto");
 const { promisify } = require("node:util");
 const { createMusicMonitor } = require("./media-monitor");
 const { createBeatTracker } = require("./music-beat");
-const { checkForUpdate, downloadUpdate } = require("./updater");
+const { checkForUpdate, downloadUpdate, compareVersions } = require("./updater");
 const { waitForUpdaterHandoff } = require("./update-handoff");
 const { createUpdaterLaunch } = require("./update-launch");
 const { matchDisplays, targetAt, normalizedPoint } = require("./desktop-layout");
@@ -15,16 +15,25 @@ const { createDock } = require("./dock/controller");
 const { duetMoves } = require("./web/boss-dance.js");
 const { buildReleaseNotesDialog, urlForResponse } = require("./release-notes");
 const RELEASE_NOTES_CONFIG = require("./release-notes.json");
-const { buildUpdateCenterModel, parseTag, normalizeVersion } = require("./update-center");
+const { buildUpdateCenterModel, parseTag, normalizeVersion, releaseTagURL } = require("./update-center");
 const { readBaseline: readUpstreamBaseline, resolveBaseline: resolveUpstreamBaseline, parseBaseline } = require("./upstream-baseline");
 const { syncArgs, parseSyncResult, verifyCustomFeatures, buildUpgradeResult } = require("./baseline-upgrade");
-const { latestReleaseApiURL, setupDownload, checksumFor, isTrustedSetupURL, downloadPaths } = require("./silent-installer");
+const { latestReleaseApiURL } = require("./silent-installer");
+const { fetchVerifiedInstaller } = require("./incremental-download");
+const { checkDiskSpace, estimateUpdateBytes, diskSpaceErrorMessage } = require("./disk-space");
+const { loadManifest: loadImageManifest, installWebImageInterceptor } = require("./web-image-resolver");
+const { exportSettings, importSettings } = require("./settings-portability");
 const { parseNoticeLine, noticeMessage, createNoticeGovernor } = require("./notice-monitor");
 const { buildMarqueeModel } = require("./notice-marquee");
-const { normalizeSettings: normalizeNoticeSettings, isSourceEnabled, marqueeConfig, publicSettings: publicNoticeSettings } = require("./notice-settings");
+const { normalizeSettings: normalizeNoticeSettings, isSourceEnabled, marqueeConfig, publicSettings: publicNoticeSettings,
+  calibrationKey, layoutFor } = require("./notice-settings");
 const { parseWatchLine, diffSummaries, wechatMessage, createFlashGovernor } = require("./wechat-notify");
+const { resolveNotificationSource, createWechatDegradeGovernor } = require("./wechat-degrade");
 const { parseTrayLine, createTrayDetector } = require("./wechat-tray");
 const { createUnreadReminder, unreadText } = require("./unread-reminder");
+const { aggregateUnread, totalUnreadCount, badgeForCount } = require("./unread-aggregation");
+const { buildDiagnosticsModel, formatDiagnostics } = require("./diagnostics");
+const { createShortcutRegistrar } = require("./shortcuts");
 const { normalizeSettings: normalizeWechatSettings, publicSettings: publicWechatSettings } = require("./wechat-settings");
 const { previews: timePreviews } = require("./web/pond-light");
 
@@ -56,6 +65,12 @@ let wechatSummarySnapshot = [];
 let wechatUiaBusy = false;
 const wechatFlashGovernor = createFlashGovernor();
 const wechatTrayDetector = createTrayDetector();
+const wechatDegrade = createWechatDegradeGovernor({
+  onNotice: (text) => {
+    try { if (tray) balloon(text); } catch (_) { /* 托盘尚未就绪时仅广播状态 */ }
+    broadcast("wallpaper:wechat-layer", wechatDegrade.state());
+  },
+});
 const wechatSettingsPath = path.join(app.getPath("userData"), "wechat-settings.json");
 let wechatSettings = loadWechatSettings();
 const noticeSettingsPath = path.join(app.getPath("userData"), "notice-settings.json");
@@ -70,6 +85,8 @@ let unreadExpireTimer = null;
 let unreadRestoreTimer = null;
 // 通知中心未读计数快照：只有 count 增加才算「新消息」，减少/归零是已读。
 const noticeUnreadCounts = new Map();
+// 按来源聚合的未读数量，用于走马灯聚合文案与托盘角标。
+const sourceUnreadCounts = new Map();
 let wechatTrayBaseline = null;   // 静默态图标哈希
 let wechatTrayBaselineName = "";
 let wechatTrayLastHash = null;   // 上一次图标态：变化且非静默即有新消息
@@ -84,9 +101,12 @@ let updatePhase = "idle";
 let updatePercent = 0;
 let updateRelease = null;
 let updateDownload = null;
+let updateInstaller = null;
 let lastNotifiedUpdate = null;
 let installedUpdateNotes;
 let updateCenterWindow = null;
+let diagnosticsWindow = null;
+let appShortcuts = null;
 let updateCenterBusy = false;
 let updateCenterModel = null;
 let updateStartupTimer = null;
@@ -274,7 +294,7 @@ function publishNoticeMarquee(text, source = "desktop", force = false, options) 
   let size = { width: 1920, height: 1080 };
   try { size = screen.getPrimaryDisplay().size || size; } catch (_) { /* Headless */ }
   const model = buildMarqueeModel({ text: label, screenWidth: size.width, screenHeight: size.height,
-    config: marqueeConfig(noticeSettings) });
+    config: marqueeConfig(noticeSettings, size.width, size.height) });
   const payload = { text: label, model };
   // 未读持续提醒：渲染端无限循环，直到忽略 / 已读 / 超时。
   if (options && options.persistent) {
@@ -299,25 +319,44 @@ function scheduleUnreadRestore(delay) {
   }, delay);
 }
 
-// 有未读就一直提醒；忽略、已读信号或超时才结束。多来源同时未读时轮流显示
-// 最先活跃的一条，结束一条后自动切到下一条。
+// 有未读就一直提醒；忽略、已读信号或超时才结束。多来源同时未读时聚合成
+// 「微信 2 · QQ 1」并在托盘图标叠加总数角标；结束一条后自动切到下一条。
+function refreshTrayBadge() {
+  if (!tray || tray.isDestroyed()) return;
+  const active = unreadReminder.active().filter((s) => isSourceEnabled(noticeSettings, s));
+  const count = totalUnreadCount(active, sourceUnreadCounts);
+  try {
+    const base = makeIcon();
+    tray.setImage(badgeForCount(base, count) || base);
+  } catch (_) { /* 图标不可用时保持现状 */ }
+}
+
 function publishUnreadReminder(source, text) {
   const src = String(source || "system");
-  const label = text || unreadText(src);
+  const active = unreadReminder.active().filter((s) => isSourceEnabled(noticeSettings, s));
+  const label = text || (active.length > 1 ? aggregateUnread(active, sourceUnreadCounts).text : unreadText(src));
   if (!isSourceEnabled(noticeSettings, src)) return false;
   if (unreadRestoreTimer) { clearTimeout(unreadRestoreTimer); unreadRestoreTimer = null; }
   const generation = unreadReminder.state()[src]?.generation ?? 0;
+  refreshTrayBadge();
   return !!publishNoticeMarquee(label, src, false, { persistent: true, source: src, key: generation });
 }
 
 function onUnreadSignal(source, unread, fresh) {
+  const key = String(source || "system").toLowerCase();
+  if (!unread) sourceUnreadCounts.delete(key);
+  else if (fresh || !sourceUnreadCounts.has(key)) {
+    sourceUnreadCounts.set(key, (sourceUnreadCounts.get(key) || 0) + 1);
+  }
   const result = unreadReminder.observe(source, !!unread, Date.now(), { fresh: !!fresh });
   if (result.started) { publishUnreadReminder(result.source); return; }
+  refreshTrayBadge();
   if (result.stopped) endUnreadReminder(result.source);
 }
 
 function endUnreadReminder(source, text) {
   const rest = unreadReminder.active();
+  refreshTrayBadge();
   if (rest.length) { publishUnreadReminder(rest[0], text); return; }
   broadcast("wallpaper:notice-marquee-hide", { source: String(source || ""), reason: text || "read" });
 }
@@ -335,13 +374,13 @@ function reconcileUnreadReminders() {
     if (!allowed.includes(s)) unreadReminder.ignore(s, Date.now());
   }
   if (allowed.length) publishUnreadReminder(allowed[0]);
-  else broadcast("wallpaper:notice-marquee-hide", { source: "", reason: "settings" });
+  else { refreshTrayBadge(); broadcast("wallpaper:notice-marquee-hide", { source: "", reason: "settings" }); }
 }
 
 function startUnreadExpiry() {
   if (unreadExpireTimer) return;
   unreadExpireTimer = setInterval(() => {
-    for (const source of unreadReminder.expire(Date.now())) {
+    for (const source of unreadReminder.expire(Date.now(), { timeoutMs: noticeSettings.countdownMs })) {
       endUnreadReminder(source, "timeout");
     }
   }, 1000);
@@ -364,7 +403,10 @@ function startNoticeWatcher() {
     let index;
     while ((index = buffer.indexOf("\n")) >= 0) {
       const line = buffer.slice(0, index).trim(); buffer = buffer.slice(index + 1);
-      const notice = parseNoticeLine(line);
+      // 降级通道无法直接读取应用 ID，结合微信托盘状态识别来源；仍不读取消息正文。
+      const wechatTrayActive = wechatTrayBaseline !== null &&
+        (wechatTrayLastHash !== wechatTrayBaseline || wechatTrayLastName !== wechatTrayBaselineName);
+      const notice = parseNoticeLine(line, { wechatTrayActive });
       if (!notice) continue;
       // 未读快照是状态而非事件，不经限流，直接驱动持续提醒。
       if (notice.channel === "unread") {
@@ -400,6 +442,7 @@ function startNoticeWatcher() {
 function stopNoticeWatcher() {
   if (noticeRetry) { clearTimeout(noticeRetry); noticeRetry = null; }
   noticeUnreadCounts.clear();
+  sourceUnreadCounts.clear();
   const proc = noticeWatcher;
   noticeWatcher = null;
   if (proc) { try { proc.kill(); } catch (_) { /* Already stopped. */ } }
@@ -421,6 +464,7 @@ function syncWechatWatcher() {
     stopWechatTrayWatcher();
     return;
   }
+  broadcast("wallpaper:wechat-layer", wechatDegrade.state());
   startWechatWatcher();
   startWechatTrayWatcher();
 }
@@ -440,6 +484,11 @@ function startWechatWatcher() {
     let index;
     while ((index = buffer.indexOf("\n")) >= 0) {
       const line = buffer.slice(0, index).trim(); buffer = buffer.slice(index + 1);
+      if (line.startsWith("gate|")) {
+        const parts = line.split("|");
+        wechatDegrade.gate(parts[1] || "", parts[2] || "");
+        continue;
+      }
       const event = parseWatchLine(line);
       if (!event || event.channel !== "flash") continue;
       if (!wechatFlashGovernor.accept(event, Date.now())) continue;
@@ -552,6 +601,8 @@ function readWechatSummary() {
     if (settled) return;
     settled = true;
     wechatUiaBusy = false;
+    const ok = !fallback && rows.length > 0;
+    wechatDegrade.uiaResult(ok, "详细摘要读取失败");
     const changed = diffSummaries(wechatSummarySnapshot, rows);
     if (changed.length) {
       wechatSummarySnapshot = rows;
@@ -666,8 +717,26 @@ function saveWechatSettings(value) {
   return publicWechatSettings(wechatSettings);
 }
 
+function noticeSettingsView() {
+  let size = { width: 1920, height: 1080 };
+  try { size = screen.getPrimaryDisplay().size || size; } catch (_) { /* Headless */ }
+  const resolution = calibrationKey(size.width, size.height);
+  return {
+    ...publicNoticeSettings(noticeSettings),
+    resolution,
+    effectiveLayout: layoutFor(noticeSettings, size.width, size.height),
+  };
+}
+
 function saveNoticeSettings(value) {
-  noticeSettings = normalizeNoticeSettings(value);
+  const raw = value && typeof value === "object" ? value : {};
+  let size = { width: 1920, height: 1080 };
+  try { size = screen.getPrimaryDisplay().size || size; } catch (_) { /* Headless */ }
+  const key = calibrationKey(size.width, size.height);
+  const normalized = normalizeNoticeSettings({ ...raw,
+    layout: raw.layout || layoutFor(noticeSettings, size.width, size.height) });
+  const calibrations = key ? { ...normalized.calibrations, [key]: normalized.layout } : normalized.calibrations;
+  noticeSettings = normalizeNoticeSettings({ ...normalized, calibrations });
   noticeEnabled = noticeSettings.enabled;
   try {
     fs.mkdirSync(path.dirname(noticeSettingsPath), { recursive: true });
@@ -677,8 +746,9 @@ function saveNoticeSettings(value) {
   syncWechatWatcher();
   reconcileUnreadReminders();
   refreshTrayMenu();
-  broadcast("wallpaper:notice-settings", publicNoticeSettings(noticeSettings));
-  return publicNoticeSettings(noticeSettings);
+  const view = noticeSettingsView();
+  broadcast("wallpaper:notice-settings", view);
+  return view;
 }
 
 function openNoticeSettings() {
@@ -710,7 +780,11 @@ function refreshTrayMenu() {
   const dockState = dockTools?.state();
   const login = loginMenuItem();
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: on ? "恢复窗口" : "铺到桌面", click: () => toggleWallpaper() },
+    { label: on ? "恢复窗口" : "铺到桌面", accelerator: "Ctrl+Alt+P", click: () => toggleWallpaper() },
+    ...(on ? [
+      { label: "排列桌面图标", click: () => { if (!arrangeDesktopIcons()) balloon("桌面图标排列暂不可用"); } },
+      { label: "恢复桌面图标位置", click: () => { if (!restoreDesktopIconPositions()) balloon("桌面图标排列暂不可用"); } },
+    ] : []),
     ...(login ? [login] : []),
     ...(dockState ? [
       { type: "checkbox", label: "启用塘里 Dock", checked: dockState.settings.enabled, click: (item) => {
@@ -729,7 +803,7 @@ function refreshTrayMenu() {
       saveNoticeSettings({ ...publicNoticeSettings(noticeSettings), enabled: item.checked });
     } },
     { label: "走马灯消息设置", click: () => openNoticeSettings() },
-    { label: "检查更新（原版 / 定制版）", click: () => openUpdateCenter() },
+    { label: "检查更新（原版 / 定制版）", accelerator: "Ctrl+Alt+U", click: () => openUpdateCenter() },
     { label: "关于", click: () => showInstalledUpdateNotes().catch(logWallpaperError) },
     { type: "separator" },
     { label: "退出", click: () => app.quit() },
@@ -747,6 +821,7 @@ function ensureTray() {
     };
     tray.on("click", back);
     refreshTrayMenu();
+    refreshTrayBadge();
   } catch (error) { tray = null; logWallpaperError(error); }
 }
 
@@ -837,6 +912,12 @@ function ensureUpdatedPortableShortcut() {
 
 async function installDownloadedUpdate() {
   if (!updateDownload || updatePhase !== "ready") return;
+  return installPortableDownload(updateDownload);
+}
+
+// 便携版已下载并校验完签名更新包：与托盘自动更新、更新中心点击入口共用同一替换流程。
+async function installPortableDownload(downloaded) {
+  if (!downloaded) return;
   setUpdatePhase("installing");
   const target = portableExecutable();
   if (!target) {
@@ -852,15 +933,15 @@ async function installDownloadedUpdate() {
     const handle = await fs.promises.open(probe, "wx");
     await handle.close();
     await fs.promises.unlink(probe);
-    const helper = path.join(updateDownload.dir, "portable-update.ps1");
+    const helper = path.join(downloaded.dir, "portable-update.ps1");
     await fs.promises.copyFile(path.join(__dirname, "portable-update.ps1"), helper);
     const token = crypto.randomBytes(16).toString("hex");
-    const handoff = path.join(updateDownload.dir, `handoff-${token}.txt`);
-    const cancel = path.join(updateDownload.dir, `cancel-${token}.txt`);
-    const commit = path.join(updateDownload.dir, `commit-${token}.txt`);
+    const handoff = path.join(downloaded.dir, `handoff-${token}.txt`);
+    const cancel = path.join(downloaded.dir, `cancel-${token}.txt`);
+    const commit = path.join(downloaded.dir, `commit-${token}.txt`);
     const launch = createUpdaterLaunch(psExe(), helper, {
-      ParentId: process.pid, Source: updateDownload.file, Target: target,
-      Sha256: updateDownload.sha256, ReadyToken: token, HandoffFile: handoff, CancelFile: cancel, CommitFile: commit,
+      ParentId: process.pid, Source: downloaded.file, Target: target,
+      Sha256: downloaded.sha256, ReadyToken: token, HandoffFile: handoff, CancelFile: cancel, CommitFile: commit,
       StatusFile: path.join(app.getPath("userData"), "update-status.json"),
     });
     // Retain the helper's diagnostics if Windows rejects its startup.
@@ -901,6 +982,26 @@ async function offerInstall() {
   setUpdatePhase("ready");
   if (answer.response === 0) await installDownloadedUpdate();
   else if (answer.response === 2 && release) await shell.openExternal(release.releaseURL);
+}
+
+// 安装版已自动下载并校验完增量/完整安装包：只确认是否立即重启安装，不再要求用户手点下载。
+async function offerInstaller(downloaded) {
+  if (!downloaded) return;
+  const release = updateRelease?.version === downloaded.plan.version ? updateRelease : null;
+  const kind = downloaded.plan.kind === "custom-upgrade" ? "增量更新包" : "完整安装包";
+  setUpdatePhase("confirming");
+  const answer = await message({ type: "info", message: `塘里 v${downloaded.plan.version} 已下载`,
+    detail: updatePromptDetail(release?.notes, `${kind}已完成校验。重启后会更新当前程序，并保留池塘设置。`),
+    buttons: ["立即重启并更新", "稍后", ...(release ? ["查看完整说明"] : [])], defaultId: 0, cancelId: 1 });
+  setUpdatePhase("ready");
+  if (answer.response === 0) {
+    try { await runSilentInstall(downloaded); }
+    catch (error) {
+      setUpdatePhase("ready");
+      await message({ type: "error", message: "更新助手未能启动",
+        detail: `当前版本仍在运行。可以稍后重试，或手动下载安装包。\n${error.message}`, buttons: ["知道了"] });
+    }
+  } else if (answer.response === 2 && release) await shell.openExternal(release.releaseURL);
 }
 
 function updatePromptDetail(notes, instructions) {
@@ -1126,55 +1227,34 @@ async function buildUpdateCenterVersions() {
   return model;
 }
 
-// 下载受信任仓库的 Setup.exe，并用同仓库的 SHA256SUMS.txt 校验。
-async function downloadInstaller(target, emit) {
-  const plan = setupDownload(RELEASE_NOTES_CONFIG[target === "original" ? "original" : "custom"].repository,
-    target === "original" ? updateCenterModel.versions.originalLatest : updateCenterModel.versions.customLatest,
-    target === "original" ? "original" : "custom");
-  if (!plan || !isTrustedSetupURL(plan.url)) throw new Error("更新地址不受信任，已停止");
-
-  const suffix = crypto.randomBytes(6).toString("hex");
-  const paths = downloadPaths(os.tmpdir(), plan.version, suffix);
-  await fs.promises.mkdir(paths.dir, { recursive: true });
-  emit(0, "正在下载安装包…");
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15 * 60 * 1000);
-  if (timer.unref) timer.unref();
+function installedTangliDirectory() {
   try {
-    for (const [url, dest] of [[plan.url, paths.setup], [plan.checksumURL, paths.checksum]]) {
-      const response = await net.fetch(url, { headers: { "User-Agent": "Tangli-UpdateCenter" }, signal: controller.signal });
-      if (!response.ok) throw new Error(`下载失败（HTTP ${response.status}）`);
-      if (!response.body) throw new Error("下载内容为空");
-      const file = await fs.promises.open(dest, "wx");
-      const reader = response.body.getReader();
-      let received = 0;
-      const total = Number(response.headers.get("content-length") || 0);
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          received += value.length;
-          if (received > 700 * 1024 * 1024) throw new Error("安装包过大");
-          await file.write(Buffer.from(value));
-          if (dest === paths.setup && total) emit(Math.min(99, Math.floor(received * 100 / total)), "正在下载安装包…");
-        }
-      } finally { await reader.cancel().catch(() => {}); await file.close(); }
-    }
-  } finally { clearTimeout(timer); }
+    const reg = spawnSync(psExe(), ["-NoProfile", "-NonInteractive", "-Command",
+      "(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TangliDesktopPond' -ErrorAction SilentlyContinue).InstallLocation"],
+    { windowsHide: true, encoding: "utf8", timeout: 8000 });
+    return String(reg.stdout || "").trim();
+  } catch (_) { return ""; }
+}
 
-  const sums = await fs.promises.readFile(paths.checksum, "utf8");
-  const expected = checksumFor(sums, plan.name);
-  if (!/^[a-fA-F0-9]{64}$/.test(expected)) throw new Error("校验文件缺少安装包哈希");
-  emit(100, "正在校验安装包…");
-  const hash = crypto.createHash("sha256");
-  for await (const chunk of fs.createReadStream(paths.setup)) hash.update(chunk);
-  if (hash.digest("hex") !== expected) throw new Error("安装包校验失败，已停止安装");
-  const head = Buffer.alloc(2);
-  const fd = fs.openSync(paths.setup, "r");
-  try { fs.readSync(fd, head, 0, 2, 0); } finally { fs.closeSync(fd); }
-  if (head.toString("ascii") !== "MZ") throw new Error("安装包不是有效的 Windows 程序");
-  return { paths, plan, sha256: expected };
+// 下载/解压前预检目标卷可用空间；不足时立即中止，避免下到一半失败或破坏回退。
+async function assertUpdateDiskSpace(mode, extraPaths = [], downloadBytes = 0) {
+  const requirement = estimateUpdateBytes(mode, downloadBytes);
+  const result = await checkDiskSpace([os.tmpdir(), ...extraPaths.filter(Boolean)], requirement.total);
+  if (!result.ok) throw new Error(diskSpaceErrorMessage(result));
+  return requirement;
+}
+
+// 下载受信任仓库的更新包：定制版优先增量包，缺失或校验失败时自动回退完整安装包。
+async function downloadInstaller(target, emit, { version = "", preferIncremental = true } = {}) {
+  const repository = RELEASE_NOTES_CONFIG[target === "original" ? "original" : "custom"].repository;
+  const releaseVersion = version || (target === "original"
+    ? updateCenterModel?.versions.originalLatest : updateCenterModel?.versions.customLatest);
+  await assertUpdateDiskSpace("full-setup", [installedTangliDirectory()]);
+  return fetchVerifiedInstaller({
+    fetch: (url, options) => net.fetch(url, options),
+    repository, version: releaseVersion, target, preferIncremental,
+    tempRoot: os.tmpdir(), emit, onError: logWallpaperError,
+  });
 }
 
 async function runSilentInstall(downloaded) {
@@ -1186,17 +1266,13 @@ async function runSilentInstall(downloaded) {
   const { paths, plan, sha256 } = downloaded;
   const helper = paths.helper;
   await fs.promises.copyFile(path.join(__dirname, "silent-install.ps1"), helper);
-  let installDir = "";
-  try {
-    const reg = spawnSync(psExe(), ["-NoProfile", "-NonInteractive", "-Command",
-      "(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TangliDesktopPond' -ErrorAction SilentlyContinue).InstallLocation"],
-    { windowsHide: true, encoding: "utf8", timeout: 8000 });
-    installDir = String(reg.stdout || "").trim();
-  } catch (_) { /* 使用助手内默认安装目录 */ }
+  const installDir = installedTangliDirectory();
 
+  const incremental = plan.kind === "custom-upgrade";
   const launch = createUpdaterLaunch(psExe(), helper, {
-    ParentId: process.pid, Source: paths.setup, Sha256: sha256, ReadyToken: token,
-    InstallDir: installDir, HandoffFile: paths.handoff, CancelFile: paths.cancel,
+    ParentId: process.pid, Source: paths.installer, Sha256: sha256, ReadyToken: token,
+    InstallDir: installDir, IncrementalUpgrade: incremental,
+    HandoffFile: paths.handoff, CancelFile: paths.cancel,
     CommitFile: paths.commit, StatusFile: paths.status,
   });
   const log = fs.openSync(path.join(paths.dir, "silent-install.log"), "w");
@@ -1214,10 +1290,10 @@ async function runSilentInstall(downloaded) {
     try { child.kill(); } catch (_) {}
     throw error;
   }
-  emit(100, "正在安装，塘里即将退出…");
+  emit(100, incremental ? "正在安装增量更新包，塘里即将退出…" : "正在安装，塘里即将退出…");
   child.unref();
   setTimeout(() => app.quit(), 400);
-  return { ok: true, version: plan.version };
+  return { ok: true, version: plan.version, mode: plan.kind };
 }
 
 async function installFromUpdateCenter(target) {
@@ -1232,6 +1308,22 @@ async function installFromUpdateCenter(target) {
     updateCenterWindow.webContents.send("update-center:progress", { percent, text });
   };
   try {
+    // 便携版是单文件自解压程序，不能由 NSIS 升级包替换；按签名清单分片增量下载后
+    // 走 portable-update.ps1 原地替换，与托盘自动更新共用同一条链路。
+    const portable = portableExecutable();
+    if (portable) {
+      await assertUpdateDiskSpace("portable-delta", [path.dirname(portable)]);
+      const release = await checkForUpdate((url, options) => net.fetch(url, options), app.getVersion());
+      if (!release) return { ok: true, upToDate: true, version: app.getVersion(), mode: "portable" };
+      updateRelease = release;
+      const downloaded = await downloadUpdate((url, options) => net.fetch(url, options), release, {
+        onProgress: (percent) => emit(percent, percent >= 100 ? "正在校验增量更新包…" : "正在下载增量更新包…"),
+        localFile: portable,
+      });
+      updateDownload = downloaded;
+      await installPortableDownload(downloaded);
+      return { ok: true, version: downloaded.version, mode: "portable-delta" };
+    }
     const downloaded = await downloadInstaller(target, emit);
     return await runSilentInstall(downloaded);
   } catch (error) {
@@ -1297,7 +1389,10 @@ async function checkUpdates(interactive = false) {
     if (interactive) await dialog.showMessageBox({ message: "本地验收版使用独立数据，暂不检查正式版更新。" });
     return;
   }
-  if (updatePhase === "ready") { if (interactive) await offerInstall(); return; }
+  if (updatePhase === "ready") {
+    if (interactive) await (updateDownload ? offerInstall() : offerInstaller(updateInstaller));
+    return;
+  }
   if (["prompting", "confirming"].includes(updatePhase)) return;
   if (["checking", "downloading", "installing"].includes(updatePhase)) {
     if (interactive) await message({ type: "info", message: updatePhase === "checking" ? "正在检查更新" :
@@ -1307,6 +1402,29 @@ async function checkUpdates(interactive = false) {
   setUpdatePhase("checking");
   let downloading = false;
   try {
+    const portable = portableExecutable();
+    if (!portable) {
+      // 安装版：发现定制版新版时直接自动下载增量更新包（失败回退完整包），
+      // 下载并校验完成后再确认重启安装，不再弹出「打开下载页面」让用户手动找包。
+      const info = await fetchReleaseInfo(RELEASE_NOTES_CONFIG.custom.repository);
+      const latest = normalizeVersion(info.version);
+      if (!latest || compareVersions(latest, app.getVersion()) <= 0) {
+        setUpdatePhase("idle");
+        if (interactive) await showInstalledUpdateNotes(true);
+        return;
+      }
+      updateRelease = { version: latest, notes: "", releaseURL: releaseTagURL(RELEASE_NOTES_CONFIG.custom.repository, latest) };
+      setUpdatePhase("available");
+      if (!interactive && lastNotifiedUpdate === latest) return;
+      lastNotifiedUpdate = latest;
+      downloading = true;
+      setUpdatePhase("downloading");
+      balloon("正在自动下载增量更新包，右键托盘图标可以查看进度。");
+      updateInstaller = await downloadInstaller("custom", (percent) => setUpdatePhase("downloading", percent), { version: latest });
+      setUpdatePhase("ready");
+      await offerInstaller(updateInstaller);
+      return;
+    }
     const release = await checkForUpdate((url, options) => net.fetch(url, options), app.getVersion());
     if (!release) {
       setUpdatePhase("idle");
@@ -1317,28 +1435,20 @@ async function checkUpdates(interactive = false) {
     setUpdatePhase("available");
     if (!interactive && lastNotifiedUpdate === release.version) return;
     lastNotifiedUpdate = release.version;
-    const portable = portableExecutable();
-    setUpdatePhase("prompting");
-    const answer = await message({ type: "info", message: `发现新版本 v${release.version}`,
-      detail: updatePromptDetail(release.notes, portable ? "下载完成后，可选择重启并更新。" : "可以打开发行页面，查看说明并下载新版。"),
-      buttons: portable ? ["下载更新", "稍后", "查看完整说明"] : ["打开下载页面", "稍后"],
-      defaultId: 0, cancelId: 1 });
-    if (portable && answer.response === 2) {
-      setUpdatePhase("available");
-      await shell.openExternal(release.releaseURL);
-      return;
-    }
-    if (answer.response !== 0) { setUpdatePhase("available"); return; }
-    if (!portable) { setUpdatePhase("available"); await shell.openExternal(release.releaseURL); return; }
+    // 与安装版一致：发现新版即自动下载。便携版没有 NSIS 增量包，改为按已签名
+    // 清单的分片与本地 EXE 比对，只下载差异分片组成增量包，失败自动回退完整包。
     downloading = true;
     setUpdatePhase("downloading");
-    balloon("正在下载更新，右键托盘图标可以查看进度。");
+    await assertUpdateDiskSpace("portable-delta", [path.dirname(portable)]);
+    balloon("正在自动下载增量更新包，右键托盘图标可以查看进度。");
     updateDownload = await downloadUpdate((url, options) => net.fetch(url, options), release, {
       onProgress: (percent) => setUpdatePhase("downloading", percent),
+      localFile: portable,
     });
     setUpdatePhase("ready");
     await offerInstall();
   } catch (error) {
+    updateInstaller = null;
     setUpdatePhase("idle");
     if (interactive || downloading) await message({ type: "error", message: "更新未完成", detail: `原程序没有改变。请检查网络后重试。\n${error.message}`, buttons: ["知道了"] });
   }
@@ -1511,6 +1621,27 @@ function hookExe() {
   return exe;
 }
 
+function deskIconBackupPath() {
+  return path.join(app.getPath("userData"), "desktop-icon-positions.json");
+}
+
+function sendDeskCommand(command) {
+  if (!deskProc || deskProc.killed || !deskProc.stdin || deskProc.stdin.destroyed) return false;
+  try { deskProc.stdin.write(command + "\n"); return true; }
+  catch (_) { return false; }
+}
+
+// 全屏/铺桌面时右键「排列桌面图标」：先保存原始坐标，再由 Win32 助手按网格重排。
+function arrangeDesktopIcons() {
+  if (!wallpaperOn) return false;
+  return sendDeskCommand("arrange-icons|" + deskIconBackupPath());
+}
+
+function restoreDesktopIconPositions() {
+  if (!wallpaperOn) return false;
+  return sendDeskCommand("restore-icon-positions|" + deskIconBackupPath());
+}
+
 function stopDeskInput() {
   if (deskRetry) { clearTimeout(deskRetry); deskRetry = null; }
   const proc = deskProc;
@@ -1589,6 +1720,14 @@ function onDeskLine(line) {
   // C# 桌面交互助手在双击空白处切换图标后发出 "icons hidden" / "icons shown"。
   // 该行不是坐标事件，需在数值解析前处理，否则会被当作无效行丢弃。
   if (parts[0] === "icons") { onDesktopIconsToggled(parts[1]); return; }
+  if (parts[0] === "arranged" || parts[0] === "restored") {
+    balloon(parts[0] === "arranged" ? `已排列 ${parts[1] || 0} 个桌面图标` : `已恢复 ${parts[1] || 0} 个桌面图标位置`);
+    return;
+  }
+  if (parts[0] === "arrange-failed" || parts[0] === "restore-failed") {
+    balloon("桌面图标排列不可用，请确认图标层已显示后重试");
+    return;
+  }
   if (parts[0] === "leave") {
     if (deskHover) { deskHover.movePending = null; deskSend(deskHover, "leave", 0, 0, 0); deskHover = null; }
     return;
@@ -2007,6 +2146,44 @@ async function sweepPortableLeftovers() {
   }
 }
 
+async function diagnosticsModel() {
+  let displays = [];
+  try { displays = screen.getAllDisplays(); } catch (_) { /* Headless */ }
+  let mode = "auto";
+  try {
+    if (win && !win.isDestroyed()) mode = await win.webContents.executeJavaScript("Pond.getPerformanceMode()");
+  } catch (_) { /* 页面尚未就绪时保留默认档位 */ }
+  const model = buildDiagnosticsModel({
+    displays, wallpaperWindows, wallpaperOn,
+    mode: typeof mode === "string" ? mode : "auto",
+  });
+  return { ...model, text: formatDiagnostics(model) };
+}
+
+function openDiagnosticsWindow() {
+  if (diagnosticsWindow && !diagnosticsWindow.isDestroyed()) {
+    diagnosticsWindow.show();
+    diagnosticsWindow.focus();
+    return;
+  }
+  const opts = { width: 720, height: 560, minWidth: 520, minHeight: 360,
+    title: "塘里 · 运行诊断", backgroundColor: "#f7fbf8",
+    webPreferences: { preload: path.join(__dirname, "diagnostics-preload.js"), contextIsolation: true, nodeIntegration: false } };
+  try { opts.icon = appIcon(); } catch (_) {}
+  diagnosticsWindow = new BrowserWindow(opts);
+  diagnosticsWindow.once("closed", () => { diagnosticsWindow = null; });
+  diagnosticsWindow.loadFile(path.join(__dirname, "web", "diagnostics.html")).catch(logWallpaperError);
+}
+
+ipcMain.handle("desktop:arrange-icons", () => arrangeDesktopIcons());
+ipcMain.handle("desktop:restore-icons", () => restoreDesktopIconPositions());
+ipcMain.handle("diagnostics:get", () => diagnosticsModel());
+ipcMain.handle("diagnostics:open", () => { openDiagnosticsWindow(); return true; });
+ipcMain.handle("diagnostics:close", () => {
+  if (diagnosticsWindow && !diagnosticsWindow.isDestroyed()) diagnosticsWindow.close();
+  return true;
+});
+
 ipcMain.handle("wallpaper:toggle", () => toggleWallpaper());
 ipcMain.handle("wallpaper:state", () => ({ on: wallpaperOn }));
 ipcMain.handle("update:check", () => { openUpdateCenter(); return true; });
@@ -2041,14 +2218,14 @@ ipcMain.handle("app:versions", () => {
   const upstream = resolveUpstreamBaseline(readUpstreamBaseline(), local);
   return { local, upstream };
 });
-ipcMain.handle("notice:settings:get", () => publicNoticeSettings(noticeSettings));
+ipcMain.handle("notice:settings:get", () => noticeSettingsView());
 ipcMain.handle("notice:settings:set", (event, value) => {
-  if (!fromPond(event)) return publicNoticeSettings(noticeSettings);
+  if (!fromPond(event)) return noticeSettingsView();
   return saveNoticeSettings(value);
 });
 ipcMain.handle("notice:settings:preview", (event) => {
   if (!fromPond(event)) return false;
-  return !!publishNoticeMarquee("走马灯消息设置 · 效果预览", "desktop", true);
+  return !!publishNoticeMarquee("走马灯消息设置 · 定位试播预览（悬停文字可暂停）", "desktop", true);
 });
 // 点击走马灯消息 → 忽略本轮未读，立即停止持续提醒。
 ipcMain.handle("notice:unread:ignore", (event, source) => {
@@ -2059,6 +2236,57 @@ ipcMain.handle("wechat:settings:get", () => publicWechatSettings(wechatSettings)
 ipcMain.handle("wechat:settings:set", (event, value) => {
   if (!fromPond(event)) return publicWechatSettings(wechatSettings);
   return saveWechatSettings(value);
+});
+
+function reloadSettingsFromDisk() {
+  noticeSettings = loadNoticeSettings();
+  noticeEnabled = noticeSettings.enabled;
+  wechatSettings = loadWechatSettings();
+  for (const key of Object.keys(previewState)) delete previewState[key];
+  Object.assign(previewState, readPreviewState());
+  if (noticeEnabled) startNoticeWatcher(); else stopNoticeWatcher();
+  syncWechatWatcher();
+  reconcileUnreadReminders();
+  refreshTrayMenu();
+  broadcast("wallpaper:notice-settings", noticeSettingsView());
+  broadcast("wallpaper:wechat-settings", publicWechatSettings(wechatSettings));
+  broadcast("scene:preview-state", previewState);
+}
+
+ipcMain.handle("settings:export", async (event) => {
+  if (!fromPond(event)) return { ok: false, error: "无权访问设置" };
+  const { canceled, filePath } = await dialog.showSaveDialog({
+    title: "导出塘里设置",
+    defaultPath: path.join(app.getPath("documents"), `tangli-settings-${new Date().toISOString().slice(0, 10)}.json`),
+    filters: [{ name: "JSON 设置文件", extensions: ["json"] }],
+  });
+  if (canceled || !filePath) return { ok: false, canceled: true };
+  try {
+    const result = await exportSettings(app.getPath("userData"), app.getVersion());
+    await fs.promises.writeFile(filePath, result.json, "utf8");
+    return { ok: true, files: result.files };
+  } catch (error) {
+    logWallpaperError(error);
+    return { ok: false, error: error.message || "导出失败" };
+  }
+});
+
+ipcMain.handle("settings:import", async (event) => {
+  if (!fromPond(event)) return { ok: false, error: "无权访问设置" };
+  const { canceled, filePaths } = await dialog.showOpenDialog({
+    title: "导入塘里设置", properties: ["openFile"],
+    filters: [{ name: "JSON 设置文件", extensions: ["json"] }],
+  });
+  if (canceled || !filePaths || !filePaths.length) return { ok: false, canceled: true };
+  try {
+    const text = await fs.promises.readFile(filePaths[0], "utf8");
+    const result = await importSettings(app.getPath("userData"), text);
+    if (result.ok) reloadSettingsFromDisk();
+    return result;
+  } catch (error) {
+    logWallpaperError(error);
+    return { ok: false, error: error.message || "导入失败" };
+  }
 });
 ipcMain.handle("wechat:settings:preview", (event) => {
   if (!fromPond(event)) return false;
@@ -2208,7 +2436,13 @@ app.on("browser-window-created", (_event, window) => {
 });
 
 app.whenReady().then(() => {
+  // 将打包后的 PNG/JPG 请求重定向到 WebP 资产；原图缺失或清单不存在时保持原路径。
+  installWebImageInterceptor(protocol, path.join(__dirname, "web"), loadImageManifest(path.join(__dirname, "web")));
   Menu.setApplicationMenu(null);
+  appShortcuts = createShortcutRegistrar(globalShortcut, {
+    toggleDesktop: () => { if (wallpaperOn) toggleWallpaper(); else if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } },
+    openUpdateCenter: () => openUpdateCenter(),
+  }, logWallpaperError);
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
     callback(permission === "geolocation");
   });
@@ -2251,6 +2485,8 @@ app.whenReady().then(() => {
 
 app.on("before-quit", () => {
   applicationQuitting = true;
+  if (diagnosticsWindow && !diagnosticsWindow.isDestroyed()) diagnosticsWindow.close();
+  appShortcuts?.unregister();
   dockTools?.shutdown();
   if (updateStartupTimer) clearTimeout(updateStartupTimer);
   if (updateInterval) clearInterval(updateInterval);

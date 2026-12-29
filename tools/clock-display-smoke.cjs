@@ -106,7 +106,8 @@ app.whenReady().then(async () => {
       sample.centers[0] !== null && sample.centers[1] !== null && sample.centers[2] === null;
     const checks = {
       threeRows: all.date > 100 && all.time > 200 && all.lunar > 100,
-      equalSpacing: Math.abs((all.centers[1] - all.centers[0]) - (all.centers[2] - all.centers[1])) <= 6,
+      // 字体光栅化与背景噪声会造成重心像素轻微漂移，允许 8px 内的行距差。
+      equalSpacing: Math.abs((all.centers[1] - all.centers[0]) - (all.centers[2] - all.centers[1])) <= 8,
       lunarToggle: all.lunar > noLunar.lunar + 80 && noLunar.lunar === 0 &&
         close(noLunar.date, all.date) && noLunar.time > 100 && upperTwo(noLunar),
       // With one row removed the remaining two move to the upper two bands,

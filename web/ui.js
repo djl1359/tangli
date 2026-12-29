@@ -550,21 +550,61 @@
     if (status) status.textContent = "";
   }
 
-  function renderNoticeSettings() {
+  let noticeSettingsCache = null;
+  const NOTICE_LAYOUT_CONTROLS = [
+    ["notice-left", "notice-left-value", "leftRatio", (v) => Math.round(v * 100) + "%"],
+    ["notice-top", "notice-top-value", "topRatio", (v) => Math.round(v * 100) + "%"],
+    ["notice-width", "notice-width-value", "widthRatio", (v) => Math.round(v * 100) + "%"],
+    ["notice-font", "notice-font-value", "fontSizePx", (v) => Math.round(v) + "px"],
+  ];
+
+  function syncNoticeOutputs() {
+    const set = (id, text) => { const el = $(id); if (el) el.textContent = text; };
+    set("notice-repeats-value", ($("notice-repeats")?.value || "5") + " 次");
+    for (const [id, outputId, key, format] of NOTICE_LAYOUT_CONTROLS) {
+      const input = $(id);
+      if (input && $(outputId)) $(outputId).textContent = format(Number(input.value));
+    }
+    set("notice-countdown-value", ($("notice-countdown")?.value || "10") + " 分钟");
+  }
+
+  function applyNoticeSettingsUI(cfg) {
+    if (!cfg) return;
+    noticeSettingsCache = cfg;
     const enabled = $("notice-enabled"), speed = $("notice-speed"), repeats = $("notice-repeats");
-    const status = $("notice-status");
-    if (!enabled || !speed || !repeats || !window.noticeSettings) return;
+    if (enabled) enabled.checked = cfg.enabled !== false;
+    if (speed) speed.value = ["slow", "normal", "fast"].includes(cfg.speed) ? cfg.speed : "normal";
+    if (repeats) repeats.value = String(Math.min(10, Math.max(1, Number(cfg.repeats) || 5)));
+    const layout = cfg.effectiveLayout || cfg.layout || {};
+    for (const [id, , key, format] of NOTICE_LAYOUT_CONTROLS) {
+      const input = $(id);
+      if (!input) continue;
+      const scale = key.endsWith("Ratio") ? 100 : 1;
+      const min = Number(input.min), max = Number(input.max);
+      const value = Number(layout[key]);
+      input.value = String(Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value * scale))) : min);
+    }
+    const countdown = $("notice-countdown");
+    if (countdown) {
+      const minutes = Math.round((Number(cfg.countdownMs) || 600000) / 60000);
+      countdown.value = String(Math.min(Number(countdown.max), Math.max(Number(countdown.min), minutes)));
+    }
+    for (const input of document.querySelectorAll("[data-notice-source]")) {
+      input.checked = cfg.sources ? cfg.sources[input.dataset.noticeSource] !== false : true;
+      input.disabled = enabled ? !enabled.checked : false;
+    }
+    const resolution = $("notice-resolution");
+    if (resolution) resolution.textContent = cfg.resolution
+      ? `当前分辨率 ${cfg.resolution} 的校准值单独保存，不展示消息正文；设置立即生效。`
+      : "仅显示来源与短提示，不展示消息正文；校准值按当前分辨率单独保存，设置立即生效。";
+    syncNoticeOutputs();
+  }
+
+  function renderNoticeSettings() {
+    if (!$("notice-enabled") || !window.noticeSettings) return;
     Promise.resolve(window.noticeSettings.get()).then((cfg) => {
-      if (!cfg) return;
-      enabled.checked = cfg.enabled !== false;
-      speed.value = ["slow", "normal", "fast"].includes(cfg.speed) ? cfg.speed : "normal";
-      repeats.value = String(Math.min(10, Math.max(1, Number(cfg.repeats) || 5)));
-      $("notice-repeats-value").textContent = repeats.value + " 次";
-      for (const input of document.querySelectorAll("[data-notice-source]")) {
-        input.checked = cfg.sources ? cfg.sources[input.dataset.noticeSource] !== false : true;
-        input.disabled = !enabled.checked;
-      }
-      if (status) status.textContent = "";
+      applyNoticeSettingsUI(cfg);
+      if ($("notice-status")) $("notice-status").textContent = "";
     }).catch(() => {});
   }
 
@@ -573,8 +613,18 @@
     for (const input of document.querySelectorAll("[data-notice-source]")) {
       sources[input.dataset.noticeSource] = input.checked;
     }
-    return { enabled: $("notice-enabled").checked, sources,
-      speed: $("notice-speed").value, repeats: Number($("notice-repeats").value) || 5 };
+    const layout = { heightPx: noticeSettingsCache?.layout?.heightPx || 44 };
+    for (const [id, , key] of NOTICE_LAYOUT_CONTROLS) {
+      const scale = key.endsWith("Ratio") ? 100 : 1;
+      layout[key] = (Number($(id)?.value) || 0) / scale;
+    }
+    return {
+      enabled: $("notice-enabled").checked, sources,
+      speed: $("notice-speed").value, repeats: Number($("notice-repeats").value) || 5,
+      layout,
+      countdownMs: (Number($("notice-countdown")?.value) || 10) * 60000,
+      calibrations: noticeSettingsCache?.calibrations || {},
+    };
   }
 
   function renderWechatSettings() {
@@ -921,6 +971,10 @@
     if (window.desktopTools) items.splice(items.length - 1, 0,
       ["Dock 设置", () => window.desktopTools.open("dock")],
       ["全盘搜索", () => window.desktopTools.open("search")]);
+    // 全屏/铺桌面时图标位于最上层，提供右键一键整齐排列与恢复原位。
+    if (wallpaperOn || document.fullscreenElement) items.splice(items.length - 1, 0,
+      ["排列桌面图标", () => Promise.resolve(window.desktopTools?.arrangeIcons?.()).catch(() => {})],
+      ["恢复桌面图标位置", () => Promise.resolve(window.desktopTools?.restoreIconPositions?.()).catch(() => {})]);
     items.forEach(([label, fn]) => {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -1107,26 +1161,20 @@
       $("notice-enabled").addEventListener("change", saveNotice);
       for (const input of document.querySelectorAll("[data-notice-source]")) input.addEventListener("change", saveNotice);
       $("notice-speed").addEventListener("change", saveNotice);
-      $("notice-repeats").addEventListener("input", () => {
-        $("notice-repeats-value").textContent = $("notice-repeats").value + " 次";
-      });
+      $("notice-repeats").addEventListener("input", syncNoticeOutputs);
       $("notice-repeats").addEventListener("change", saveNotice);
+      for (const [id] of NOTICE_LAYOUT_CONTROLS) {
+        $(id)?.addEventListener("input", syncNoticeOutputs);
+        $(id)?.addEventListener("change", saveNotice);
+      }
+      $("notice-countdown")?.addEventListener("input", syncNoticeOutputs);
+      $("notice-countdown")?.addEventListener("change", saveNotice);
       $("notice-preview").addEventListener("click", () => {
         Promise.resolve(window.noticeSettings.preview()).then((ok) => {
-          $("notice-status").textContent = ok ? "已试播" : "试播失败";
+          $("notice-status").textContent = ok ? "已试播定位" : "试播失败";
         }).catch(() => { $("notice-status").textContent = "试播失败"; });
       });
-      window.wallpaper?.onNoticeSettings?.((cfg) => {
-        if (!cfg) return;
-        $("notice-enabled").checked = cfg.enabled !== false;
-        $("notice-speed").value = ["slow", "normal", "fast"].includes(cfg.speed) ? cfg.speed : "normal";
-        $("notice-repeats").value = String(Math.min(10, Math.max(1, Number(cfg.repeats) || 5)));
-        $("notice-repeats-value").textContent = $("notice-repeats").value + " 次";
-        for (const input of document.querySelectorAll("[data-notice-source]")) {
-          input.checked = cfg.sources ? cfg.sources[input.dataset.noticeSource] !== false : true;
-          input.disabled = !cfg.enabled;
-        }
-      });
+      window.wallpaper?.onNoticeSettings?.((cfg) => applyNoticeSettingsUI(cfg));
       window.wallpaper?.onOpenNoticeSettings?.(() => {
         openFishSettings();
         const tab = document.querySelector('[data-fish-tab="notice"]');
@@ -1156,6 +1204,34 @@
         $("wechat-detail").disabled = !cfg.enabled;
       });
     }
+    $("about-check-updates")?.addEventListener("click", () => {
+      const status = $("about-update-status");
+      if (status) status.textContent = "正在检查…";
+      Promise.resolve(window.appUpdates?.check?.()).then(() => {
+        if (status) status.textContent = "已检查";
+      }).catch(() => { if (status) status.textContent = "检查失败"; });
+    });
+    $("about-open-update-center")?.addEventListener("click", () => {
+      Promise.resolve(window.appUpdates?.openCenter?.()).catch(() => {});
+    });
+    $("settings-export")?.addEventListener("click", () => {
+      const status = $("settings-portability-status");
+      if (status) status.textContent = "正在导出…";
+      Promise.resolve(window.appSettings?.export?.()).then((result) => {
+        if (status) status.textContent = result?.ok ? `已导出 ${(result.files || []).length} 项设置` :
+          (result?.canceled ? "已取消" : (result?.error || "导出失败"));
+      }).catch(() => { if (status) status.textContent = "导出失败"; });
+    });
+    $("settings-import")?.addEventListener("click", () => {
+      const status = $("settings-portability-status");
+      if (status) status.textContent = "正在导入…";
+      Promise.resolve(window.appSettings?.import?.()).then((result) => {
+        if (status) status.textContent = result?.ok ? `已导入 ${(result.files || []).length} 项设置，旧配置已备份` :
+          (result?.canceled ? "已取消" : (result?.error || "导入失败"));
+        if (result?.ok) renderNoticeSettings();
+      }).catch(() => { if (status) status.textContent = "导入失败"; });
+    });
+    $("diag-open")?.addEventListener("click", () => window.diagnostics?.open?.());
     $("performance-mode").addEventListener("change", () => Pond.setPerformanceMode($("performance-mode").value));
     const skinApi = skin();
     if (skinApi) {
@@ -1350,6 +1426,7 @@
         document.querySelectorAll(".overlay").forEach((el) => el.classList.add("hidden"));
         $("menu").classList.add("hidden");
         $("demo-menu").classList.add("hidden");
+        window.desktopControls?.closePopup?.();
       }
       if ((e.key === "F11" || e.code === "F11") && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
         e.preventDefault();

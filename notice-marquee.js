@@ -32,7 +32,8 @@ function buildMarqueeModel(options) {
   const widthRatio = clamp(cfg.widthRatio, 0.1, 1);
   const topRatio = clamp(cfg.topRatio, 0, 0.9);
   const width = Math.round(screenWidth * widthRatio);
-  const left = Math.round((screenWidth - width) / 2);
+  const leftRatio = cfg.leftRatio == null ? (1 - widthRatio) / 2 : clamp(cfg.leftRatio, 0, 1 - widthRatio);
+  const left = Math.round(screenWidth * leftRatio);
   const top = Math.round(screenHeight * topRatio);
   const repeats = Math.max(1, Math.floor(cfg.repeats));
   const durationMs = Math.max(500, Math.floor(cfg.durationMs));
