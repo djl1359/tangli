@@ -39,8 +39,11 @@ test("every entry supplies a summary, blessing, proverb and localised icon", () 
   assert.ok(fs.readFileSync(path.join(web, "assets", "ICONS-LICENSE.txt"), "utf8").includes("CC BY 4.0"));
 });
 
-test("icon provenance report matches the localised files", () => {
-  const report = JSON.parse(fs.readFileSync(path.join(root, "dist", "festival-icons.json"), "utf8"));
+test("icon provenance report matches the localised files", (t) => {
+  // 溯源报告由 tools/fetch-festival-icons.cjs 在本机生成（dist/ 不入库），CI 无此文件。
+  const reportPath = path.join(root, "dist", "festival-icons.json");
+  if (!fs.existsSync(reportPath)) { t.skip("icon provenance report is local-only"); return; }
+  const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
   assert.equal(report.count, 41);
   assert.match(report.source, /twemoji/);
   assert.match(report.license, /CC-BY 4.0/);

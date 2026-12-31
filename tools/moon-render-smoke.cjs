@@ -86,7 +86,10 @@ app.whenReady().then(async () => {
     }
     // 满月时四向都应完整；auto 模式跟随真实月相，非满月时月盘本身有明暗边界，
     // 只需确认月盘中心未被荷叶遮罩硬切。
-    const ok = results.every((r) => !r.error && r.coverRatio > 0.05 && r.fade > 0.1 &&
+    // auto 模式跟随真实月相；月亮在指定时刻本就不可见是合法天文结果（与日期相关），
+    // 不应判定为荷叶遮罩回归。三个 full 模式案例仍严格校验月盘完整性。
+    const checked = results.filter((r) => !(r.mode === "auto" && r.error === "moon not visible"));
+    const ok = checked.length >= 3 && checked.every((r) => !r.error && r.coverRatio > 0.05 && r.fade > 0.1 &&
       (r.illum > 0.95 ? Object.values(r.alpha).every((a) => a > 180) : r.alpha.center > 180));
     console.log(JSON.stringify({ ok, software: process.argv.includes("--software"), temp, results }));
     if (win && !win.isDestroyed()) win.destroy();

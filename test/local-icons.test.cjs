@@ -10,7 +10,9 @@ const web = path.join(root, "web");
 const C = require(path.join(web, "festival-calendar.js"));
 const P = require(path.join(web, "festival-panel-content.js"));
 const manifest = JSON.parse(fs.readFileSync(path.join(web, "image-manifest.json"), "utf8"));
-const report = JSON.parse(fs.readFileSync(path.join(root, "dist", "local-icons.json"), "utf8"));
+// 切图溯源报告与本机素材目录只在开发机存在；CI 上跳过报告相关断言。
+const reportPath = path.join(root, "dist", "local-icons.json");
+const report = fs.existsSync(reportPath) ? JSON.parse(fs.readFileSync(reportPath, "utf8")) : null;
 
 const TERM_STEMS = C.TERMS.map((t) => t.key.replace(/^term-/, ""));
 const GRID_ORDER = ["lichun", "yushui", "jingzhe", "chunfen", "qingming", "guyu",
@@ -21,10 +23,12 @@ const GRID_ORDER = ["lichun", "yushui", "jingzhe", "chunfen", "qingming", "guyu"
 test("local guofeng icon sets cover exactly the 24 solar terms", () => {
   assert.equal(GRID_ORDER.length, 24);
   assert.deepEqual(GRID_ORDER.slice().sort(), TERM_STEMS.slice().sort());
-  assert.equal(report.count, 48);
-  assert.equal(report.files.length, 48);
-  assert.equal(report.sealSize[0], 800);
-  assert.equal(report.lanternSize[0], 800);
+  if (report) {
+    assert.equal(report.count, 48);
+    assert.equal(report.files.length, 48);
+    assert.equal(report.sealSize[0], 800);
+    assert.equal(report.lanternSize[0], 800);
+  }
   for (const stem of TERM_STEMS) {
     assert.equal(P.localIconFor("term-" + stem), "assets/term-seal-" + stem + ".png");
     assert.equal(P.lanternFor("term-" + stem), "assets/term-lantern-" + stem + ".png");
@@ -56,16 +60,19 @@ test("every localised icon is a 128x128 transparent PNG with a WebP mapping", ()
     }
   }
   assert.equal(Object.keys(manifest.files).filter((k) => /term-(seal|lantern)-/.test(k)).length, 48);
-  assert.equal(report.files.filter((f) => f.file.startsWith("term-seal-")).length, 24);
-  assert.equal(report.files.filter((f) => f.file.startsWith("term-lantern-")).length, 24);
+  if (report) {
+    assert.equal(report.files.filter((f) => f.file.startsWith("term-seal-")).length, 24);
+    assert.equal(report.files.filter((f) => f.file.startsWith("term-lantern-")).length, 24);
+  }
 });
 
-test("import tool keeps the source directory read-only and records provenance", () => {
+test("import tool keeps the source directory read-only and records provenance", (t) => {
   const tool = fs.readFileSync(path.join(root, "tools", "import-local-icons.cjs"), "utf8");
   assert.match(tool, /D:\/RjDir\/UserData\/Downloads/);
   assert.match(tool, /5\.webp/);
   assert.match(tool, /6\.png/);
   assert.match(tool, /GRID_ORDER/);
+  if (!report) { t.skip("local icon provenance report is local-only"); return; }
   assert.match(report.source, /RjDir/);
   assert.ok(fs.existsSync(path.join(report.source, "5.webp")));
   assert.ok(fs.existsSync(path.join(report.source, "6.png")));
