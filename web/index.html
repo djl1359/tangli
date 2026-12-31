@@ -14,6 +14,7 @@
   <div id="hint" class="hint">单击水面投喂 · 点击好兄弟互动 · 右键可以打开菜单</div>
   <div id="tip" class="tip hidden"></div>
   <div id="solar-term-tip" class="solar-term-tip hidden" aria-live="polite"></div>
+  <div id="festival-panel" class="festival-panel hidden" aria-live="polite"></div>
   <div id="toast" class="toast hidden"></div>
   <div id="notice-marquee" class="notice-marquee hidden" aria-live="polite">
     <span id="notice-marquee-text" class="nm-track"></span>
@@ -219,6 +220,23 @@
               </div>
               <small>池畔小记隐藏时生效；日期、时间、农历三行可独立开关，格式立即生效并记住。</small>
             </fieldset>
+            <fieldset class="journal-skin-setting festival-skin-setting"><legend>节日美化</legend>
+              <div class="festival-settings-grid">
+                <label class="pond-character-setting"><input id="festival-enabled" type="checkbox" /> <span><strong>节日美化</strong><small>节日前一天与节日期间，农历悬停节气提示显示对应节日主题</small></span></label>
+                <label class="pond-character-setting"><input id="festival-optional" type="checkbox" /> <span><strong>公历节日（元旦 / 劳动节 / 国庆）</strong><small>默认关闭；开启后这三个公历节日也按「提前一天 + 节日期间」美化</small></span></label>
+                <label class="pond-character-setting"><input id="festival-terms" type="checkbox" /> <span><strong>节气主题（24 节气）</strong><small>默认开启；每个节气当日与提前一天显示专属徽章、季节眉标与祝语；清明节、冬至仍优先用节日主题</small></span></label>
+                <label class="pond-character-setting"><input id="festival-panel-enabled" type="checkbox" /> <span><strong>节日 / 节气信息面板</strong><small>节日、节气窗口期在屏幕左侧 1/3 显示名称、网络图标、说明、祝福与谚语；默认开启</small></span></label>
+                <div class="journal-skin-row"><label class="journal-skin-label" for="festival-panel-opacity">面板透明度</label>
+                  <input id="festival-panel-opacity" type="range" min="20" max="100" step="1" />
+                  <output id="festival-panel-opacity-value" for="festival-panel-opacity">88%</output>
+                </div>
+                <div class="journal-skin-row"><label class="journal-skin-label" for="festival-panel-edge">底色右端浓度</label>
+                  <input id="festival-panel-edge" type="range" min="0" max="100" step="5" />
+                  <output id="festival-panel-edge-value" for="festival-panel-edge">0%</output>
+                </div>
+                <label class="pond-character-setting"><input id="festival-panel-vertical" type="checkbox" /> <span><strong>竖排文字</strong><small>默认开启；名称与文案自右向左竖列排布，关闭后回到横排</small></span></label>
+              </div>
+            </fieldset>
           </div>
         </section>
 
@@ -388,7 +406,9 @@
   <script src="dock-glass.js"></script>
   <script src="journal-skin.js"></script>
   <script src="pond-clock.js"></script>
+  <script src="tip-palette.js"></script>
   <script src="solar-term.js"></script>
+  <script src="festival-calendar.js"></script>
   <script src="butterfly-flight.js"></script>
   <script src="pond-wildlife.js"></script>
   <script src="fish-art.js"></script>
@@ -400,5 +420,7 @@
   <script src="desktop-controls.js?v=desk2"></script>
   <script src="notice-marquee.js?v=notice3"></script>
   <script src="solar-term-tip.js?v=solar1"></script>
+  <script src="festival-panel-content.js"></script>
+  <script src="festival-panel.js"></script>
 </body>
 </html>

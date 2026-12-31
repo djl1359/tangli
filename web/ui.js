@@ -47,6 +47,15 @@
   let systemMusicPlaying = false;
   const rhythmKey = "bitan.music.rhythm";
   const fishInfoKey = "bitan.fish.info";
+  const festivalKey = "bitan.festival.enabled";
+  const festivalOptionalKey = "bitan.festival.optional";
+  const festivalTermsKey = "bitan.festival.terms";
+  const festivalPanelKey = "bitan.festival.panel";
+  const festivalPanelOpacityKey = "bitan.festival.panel.opacity";
+  const festivalPanelEdgeKey = "bitan.festival.panel.edge";
+  const festivalPanelVerticalKey = "bitan.festival.panel.vertical";
+  const festivalPanelDefaultOpacity = 88;
+  const festivalPanelDefaultEdge = 0;
   const skin = () => window.journalSkin;
   const clockSkin = () => window.PondClock;
   let rhythmEnabled = true;
@@ -1149,6 +1158,45 @@
       try { localStorage.setItem(rhythmKey, enabled ? "1" : "0"); } catch (_) { /* The setting is optional. */ }
       setRhythmEnabled(enabled);
     });
+    $("festival-enabled").addEventListener("change", (event) => {
+      const enabled = event.target.checked;
+      try { localStorage.setItem(festivalKey, enabled ? "1" : "0"); } catch (_) { /* The setting is optional. */ }
+      window.SolarTermTip?.hide();
+    });
+    $("festival-optional").addEventListener("change", (event) => {
+      const enabled = event.target.checked;
+      try { localStorage.setItem(festivalOptionalKey, enabled ? "1" : "0"); } catch (_) { /* The setting is optional. */ }
+      window.SolarTermTip?.hide();
+    });
+    $("festival-terms").addEventListener("change", (event) => {
+      const enabled = event.target.checked;
+      try { localStorage.setItem(festivalTermsKey, enabled ? "1" : "0"); } catch (_) { /* The setting is optional. */ }
+      window.SolarTermTip?.hide();
+      window.FestivalPanel?.refresh();
+    });
+    $("festival-panel-enabled").addEventListener("change", (event) => {
+      const enabled = event.target.checked;
+      try { localStorage.setItem(festivalPanelKey, enabled ? "1" : "0"); } catch (_) { /* The setting is optional. */ }
+      window.FestivalPanel?.refresh();
+    });
+    $("festival-panel-opacity").addEventListener("input", (event) => {
+      const value = Math.min(100, Math.max(20, Math.round(event.target.valueAsNumber || festivalPanelDefaultOpacity)));
+      $("festival-panel-opacity-value").textContent = value + "%";
+      try { localStorage.setItem(festivalPanelOpacityKey, String(value)); } catch (_) { /* The setting is optional. */ }
+      window.FestivalPanel?.refresh();
+    });
+    $("festival-panel-edge").addEventListener("input", (event) => {
+      const raw = event.target.valueAsNumber;
+      const value = Number.isFinite(raw) ? Math.min(100, Math.max(0, Math.round(raw))) : festivalPanelDefaultEdge;
+      $("festival-panel-edge-value").textContent = value + "%";
+      try { localStorage.setItem(festivalPanelEdgeKey, String(value)); } catch (_) { /* The setting is optional. */ }
+      window.FestivalPanel?.refresh();
+    });
+    $("festival-panel-vertical").addEventListener("change", (event) => {
+      try { localStorage.setItem(festivalPanelVerticalKey, event.target.checked ? "1" : "0"); }
+      catch (_) { /* The setting is optional. */ }
+      window.FestivalPanel?.refresh();
+    });
     if (window.noticeSettings) {
       const saveNotice = () => {
         const cfg = collectNoticeSettings();
@@ -1451,6 +1499,36 @@
   try { $("fish-info").checked = localStorage.getItem(fishInfoKey) !== "0"; }
   catch (_) { $("fish-info").checked = true; }
   Pond.setFishInfoVisible($("fish-info").checked);
+  try { $("festival-enabled").checked = localStorage.getItem(festivalKey) !== "0"; }
+  catch (_) { $("festival-enabled").checked = true; }
+  try { $("festival-optional").checked = localStorage.getItem(festivalOptionalKey) === "1"; }
+  catch (_) { $("festival-optional").checked = false; }
+  try { $("festival-terms").checked = localStorage.getItem(festivalTermsKey) !== "0"; }
+  catch (_) { $("festival-terms").checked = true; }
+  try { $("festival-panel-enabled").checked = localStorage.getItem(festivalPanelKey) !== "0"; }
+  catch (_) { $("festival-panel-enabled").checked = true; }
+  try {
+    const saved = localStorage.getItem(festivalPanelOpacityKey);
+    const raw = saved === null || saved === "" ? NaN : Number(saved);
+    const value = Number.isFinite(raw) ? Math.min(100, Math.max(20, Math.round(raw))) : festivalPanelDefaultOpacity;
+    $("festival-panel-opacity").value = String(value);
+    $("festival-panel-opacity-value").textContent = value + "%";
+  } catch (_) {
+    $("festival-panel-opacity").value = String(festivalPanelDefaultOpacity);
+    $("festival-panel-opacity-value").textContent = festivalPanelDefaultOpacity + "%";
+  }
+  try {
+    const saved = localStorage.getItem(festivalPanelEdgeKey);
+    const raw = saved === null || saved === "" ? NaN : Number(saved);
+    const value = Number.isFinite(raw) ? Math.min(100, Math.max(0, Math.round(raw))) : festivalPanelDefaultEdge;
+    $("festival-panel-edge").value = String(value);
+    $("festival-panel-edge-value").textContent = value + "%";
+  } catch (_) {
+    $("festival-panel-edge").value = String(festivalPanelDefaultEdge);
+    $("festival-panel-edge-value").textContent = festivalPanelDefaultEdge + "%";
+  }
+  try { $("festival-panel-vertical").checked = localStorage.getItem(festivalPanelVerticalKey) !== "0"; }
+  catch (_) { $("festival-panel-vertical").checked = true; }
   setRhythmEnabled(rhythmEnabled);
   if (window.systemMusic) {
     const receiveMusicState = (state) => { systemMusicPlaying = !!(state && state.playing); applyMusicShow(); };
@@ -1509,6 +1587,45 @@
           if (enabled !== rhythmEnabled) setRhythmEnabled(enabled);
           break;
         }
+        case festivalKey:
+          $("festival-enabled").checked = event.newValue !== "0";
+          window.SolarTermTip?.hide();
+          break;
+        case festivalOptionalKey:
+          $("festival-optional").checked = event.newValue === "1";
+          window.SolarTermTip?.hide();
+          break;
+        case festivalTermsKey:
+          $("festival-terms").checked = event.newValue !== "0";
+          window.SolarTermTip?.hide();
+          window.FestivalPanel?.refresh();
+          break;
+        case festivalPanelKey:
+          $("festival-panel-enabled").checked = event.newValue !== "0";
+          window.FestivalPanel?.refresh();
+          break;
+        case festivalPanelOpacityKey: {
+          const raw = event.newValue === null || event.newValue === undefined || event.newValue === ""
+            ? NaN : Number(event.newValue);
+          const value = Number.isFinite(raw) ? Math.min(100, Math.max(20, Math.round(raw))) : festivalPanelDefaultOpacity;
+          $("festival-panel-opacity").value = String(value);
+          $("festival-panel-opacity-value").textContent = value + "%";
+          window.FestivalPanel?.refresh();
+          break;
+        }
+        case festivalPanelEdgeKey: {
+          const raw = event.newValue === null || event.newValue === undefined || event.newValue === ""
+            ? NaN : Number(event.newValue);
+          const value = Number.isFinite(raw) ? Math.min(100, Math.max(0, Math.round(raw))) : festivalPanelDefaultEdge;
+          $("festival-panel-edge").value = String(value);
+          $("festival-panel-edge-value").textContent = value + "%";
+          window.FestivalPanel?.refresh();
+          break;
+        }
+        case festivalPanelVerticalKey:
+          $("festival-panel-vertical").checked = event.newValue !== "0";
+          window.FestivalPanel?.refresh();
+          break;
         case "bitan.performance.mode":
           if (Pond.getPerformanceMode() !== (event.newValue || "auto")) Pond.setPerformanceMode(event.newValue || "auto");
           $("performance-mode").value = Pond.getPerformanceMode();

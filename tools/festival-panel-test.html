@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>festival panel smoke</title>
+<link rel="stylesheet" href="../web/style.css">
+</head><body style="background:#2b7a78">
+<div id="festival-panel" class="festival-panel hidden" aria-live="polite"></div>
+<script src="../web/festival-calendar.js"></script>
+<script src="../web/tip-palette.js"></script>
+<script src="../web/festival-panel-content.js"></script>
+<script>
+  // Stub the clock skin reader; TipPalette falls back to it when PondClock exists.
+  window.PondClock = { readSkin: () => ({ color: '#7dffb2', opacity: 85, size: 100, font: 'seg7' }) };
+</script>
+<script src="../web/festival-panel.js"></script>
+</body></html>

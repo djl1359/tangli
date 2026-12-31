@@ -1,0 +1,11 @@
+节日 / 节气信息面板图标来源与许可
+========================================
+
+文件：festival-icon-<key>.png（共 41 张，72x72 PNG）
+来源：jdecked/twemoji（Twitter Twemoji 的社区分支）
+      https://github.com/jdecked/twemoji/tree/main/assets/72x72
+获取方式：tools/fetch-festival-icons.cjs 通过 GitHub Contents API 下载并本地化，
+          运行时不联网；对应关系记录在 dist/festival-icons.json。
+许可：图形部分按 Creative Commons Attribution 4.0 International (CC BY 4.0) 授权。
+      Copyright 2018 Twitter, Inc. and other contributors。
+署名：本文件即为署名说明；Twemoji 项目及贡献者为原作者。

@@ -89,7 +89,71 @@ app.whenReady().then(async () => {
     // 1) 设置面板：四标签页、设置保存、版本信息、诊断入口。
     const tabs = await run('Array.from(document.querySelectorAll("[data-fish-tab]")).map(n=>n.dataset.fishTab)');
     assert.deepEqual(tabs, ["pond", "look", "notice", "about"]);
+    // 节日/节气信息面板的设置项：默认开启、默认 88%，且与面板容器 id 不冲突。
+    const panelDefaults = await run(`(() => ({
+      checkbox: document.getElementById("festival-panel-enabled")?.checked,
+      opacity: document.getElementById("festival-panel-opacity")?.value,
+      output: document.getElementById("festival-panel-opacity-value")?.textContent,
+      edge: document.getElementById("festival-panel-edge")?.value,
+      edgeOutput: document.getElementById("festival-panel-edge-value")?.textContent,
+      vertical: document.getElementById("festival-panel-vertical")?.checked,
+      container: document.getElementById("festival-panel")?.className,
+    }))()`);
+    assert.equal(panelDefaults.checkbox, true, "节日面板开关默认开启");
+    assert.equal(panelDefaults.opacity, "88", "面板透明度默认 88");
+    assert.equal(panelDefaults.output, "88%");
+    assert.equal(panelDefaults.edge, "0", "底色右端浓度默认 0（完全淡出）");
+    assert.equal(panelDefaults.edgeOutput, "0%");
+    assert.equal(panelDefaults.vertical, true, "竖排默认开启");
+    assert.match(panelDefaults.container, /festival-panel hidden/);
+    const panelChange = await run(`(() => {
+      const range = document.getElementById("festival-panel-opacity");
+      range.value = "55"; range.dispatchEvent(new Event("input", { bubbles: true }));
+      const box = document.getElementById("festival-panel-enabled");
+      box.checked = false; box.dispatchEvent(new Event("change", { bubbles: true }));
+      const edge = document.getElementById("festival-panel-edge");
+      edge.value = "100"; edge.dispatchEvent(new Event("input", { bubbles: true }));
+      const vbox = document.getElementById("festival-panel-vertical");
+      vbox.checked = false; vbox.dispatchEvent(new Event("change", { bubbles: true }));
+      const changed = { stored: localStorage.getItem("bitan.festival.panel.opacity"),
+        enabled: window.FestivalPanel.settings().enabled,
+        output: document.getElementById("festival-panel-opacity-value").textContent,
+        edgeStored: localStorage.getItem("bitan.festival.panel.edge"),
+        edgeOutput: document.getElementById("festival-panel-edge-value").textContent,
+        vertical: window.FestivalPanel.settings().vertical };
+      localStorage.removeItem("bitan.festival.panel.opacity");
+      localStorage.removeItem("bitan.festival.panel.edge");
+      localStorage.removeItem("bitan.festival.panel.vertical");
+      localStorage.removeItem("bitan.festival.panel");
+      range.value = "88"; document.getElementById("festival-panel-opacity-value").textContent = "88%";
+      edge.value = "0"; document.getElementById("festival-panel-edge-value").textContent = "0%";
+      vbox.checked = true;
+      box.checked = true; window.FestivalPanel.refresh();
+      return changed;
+    })()`);
+    assert.equal(panelChange.stored, "55", "透明度滑块应写入 localStorage");
+    assert.equal(panelChange.enabled, false, "面板开关应实时生效");
+    assert.equal(panelChange.output, "55%");
+    assert.equal(panelChange.edgeStored, "100", "右端浓度滑块应写入 localStorage");
+    assert.equal(panelChange.edgeOutput, "100%");
+    assert.equal(panelChange.vertical, false, "竖排开关应实时生效");
     await run('document.getElementById("btn-fish").click()');
+    // 紧凑布局回归：窗口宽高受限、无横向溢出、节日美化卡片跨两列且内部两列。
+    const fishLayout = await run(`(() => {
+      document.querySelector('[data-fish-tab="look"]').click();
+      const p = document.querySelector('.panel-fish');
+      const r = p.getBoundingClientRect();
+      const grid = document.querySelector('.festival-settings-grid');
+      return { width: Math.round(r.width), height: Math.round(r.height), viewport: window.innerWidth,
+        overflow: Array.from(document.querySelectorAll('.fish-pane-grid')).some((g) => g.scrollWidth > g.clientWidth + 1),
+        cols: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+        span: getComputedStyle(document.querySelector('.festival-skin-setting')).gridColumn };
+    })()`);
+    assert.ok(fishLayout.width <= fishLayout.viewport * 0.5, "设置窗口宽度应不超过视口一半");
+    assert.ok(fishLayout.height <= 620, "设置窗口高度应受限");
+    assert.equal(fishLayout.overflow, false, "设置页不应出现横向溢出");
+    assert.equal(fishLayout.cols, 2, "节日美化控件应两列排布");
+    assert.match(fishLayout.span, /1 \/ -1|span 2/, "节日美化卡片应跨两列");
     const deadline = Date.now() + 8000;
     while (!(await run('!!document.getElementById("fish-count-goldfish")?.value'))) {
       if (Date.now() >= deadline) throw new Error("鱼群控件未初始化");
