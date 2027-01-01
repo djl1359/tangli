@@ -69,6 +69,13 @@ test("page wiring loads the panel and its settings", () => {
   assert.match(html, /id="festival-panel-opacity" type="range"/);
   assert.match(html, /id="festival-panel-edge" type="range" min="0" max="100"/);
   assert.match(html, /id="festival-panel-vertical" type="checkbox"/);
+  assert.match(html, /id="festival-panel-term-icon"/);
+  for (const style of P.TERM_ICON_STYLES) {
+    assert.match(html, new RegExp('<option value="' + style + '"'));
+  }
+  assert.match(html, /id="festival-panel-term-name"/);
+  assert.match(html, /<option value="calligraphy">/);
+  assert.match(html, /<option value="art">/);
   const order = [html.indexOf('src="tip-palette.js'), html.indexOf('src="festival-calendar.js'),
     html.indexOf('src="festival-panel-content.js'), html.indexOf('src="festival-panel.js')];
   assert.ok(order.every((n) => n >= 0), "all four scripts must be loaded");
@@ -85,6 +92,57 @@ test("stylesheet keeps the name on top and the small copy in distinct fonts", ()
   assert.match(css, /\.fp-blessing\s*\{[^}]*"KaiTi"/s);
   assert.match(css, /\.fp-proverb\s*\{[^}]*"KaiTi"/s);
   assert.match(css, /\.fp-wash\s*\{[^}]*opacity:\s*var\(--fp-opacity\)/s);
+});
+
+test("solar-term icon styles map to existing local assets for all 24 terms", () => {
+  const terms = C.TERMS.map((t) => t.key);
+  assert.equal(terms.length, 24);
+  assert.deepEqual(P.TERM_ICON_STYLES, ["seal", "lantern", "emoji", "none"]);
+  for (const key of terms) {
+    const seal = P.termIconsFor(key, "seal");
+    assert.equal(seal.main, "assets/term-seal-" + key.replace(/^term-/, "") + ".png");
+    assert.equal(seal.side, "assets/term-lantern-" + key.replace(/^term-/, "") + ".png");
+    assert.equal(seal.textSeal, false);
+    const lantern = P.termIconsFor(key, "lantern");
+    assert.equal(lantern.main, seal.side);
+    assert.equal(lantern.side, seal.main);
+    const emoji = P.termIconsFor(key, "emoji");
+    assert.equal(emoji.main, "");
+    assert.equal(emoji.side, "assets/festival-icon-" + key + ".png");
+    assert.equal(emoji.textSeal, true);
+    const none = P.termIconsFor(key, "none");
+    assert.equal(none.main, "");
+    assert.equal(none.side, "");
+    assert.equal(none.watermark, "");
+    for (const src of [seal.main, seal.side, emoji.side]) {
+      assert.ok(fs.existsSync(path.join(web, src)), "missing term image: " + src);
+    }
+    assert.equal(P.termIconsFor(key, "unknown").style, "seal");
+    const festival = P.termIconsFor("midautumn", "lantern");
+    assert.equal(festival.textSeal, true);
+    assert.equal(festival.side, "assets/festival-icon-midautumn.png");
+  }
+});
+
+test("creative solar-term art names cover all 24 terms in vertical and horizontal orientations", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(web, "image-manifest.json"), "utf8"));
+  for (const t of C.TERMS) {
+    const stem = t.key.replace(/^term-/, "");
+    const vertical = P.artNameFor(t.key, true);
+    const horizontal = P.artNameFor(t.key, false);
+    assert.equal(vertical, "assets/term-art-" + stem + ".png");
+    assert.equal(horizontal, "assets/term-art-h-" + stem + ".png");
+    for (const [rel, w, h] of [[vertical, 128, 256], [horizontal, 256, 128]]) {
+      const buf = fs.readFileSync(path.join(web, rel));
+      assert.equal(buf.readUInt32BE(16), w, rel);
+      assert.equal(buf.readUInt32BE(20), h, rel);
+      const entry = manifest.files[rel];
+      assert.ok(entry, "missing manifest entry: " + rel);
+      assert.ok(fs.existsSync(path.join(web, entry.webp)), "missing webp: " + entry.webp);
+    }
+  }
+  assert.equal(P.artNameFor("midautumn", true), "");
+  assert.equal(P.artNameFor("midautumn", false), "");
 });
 
 test("multi-day themes provide distinct blessing and proverb for every day, including the eve", () => {
@@ -139,8 +197,19 @@ test("stylesheet keeps a continuous horizontal wash and the guofeng vertical lay
   assert.match(css, /\.fp-wash\s*\{[^}]*rgba\(252, 251, 247, var\(--fp-edge\)\)/s);
   assert.match(css, /\.festival-panel\.fp-vertical \.fp-art\s*\{[^}]*display:\s*grid/s);
   assert.match(css, /\.festival-panel\.fp-vertical \.fp-art \.fp-name\s*\{[^}]*writing-mode:\s*vertical-rl/s);
-  assert.match(css, /\.festival-panel\.fp-vertical \.fp-art \.fp-name\s*\{[^}]*background-clip:\s*text/s);
+  assert.match(css, /\.festival-panel\.fp-vertical \.fp-art \.fp-name\s*\{[^}]*color:\s*#8E140C/s);
+  assert.match(css, /\.festival-panel\.fp-vertical \.fp-art \.fp-name\s*\{[^}]*font-size:\s*clamp\(104px/s);
+  const verticalName = /\.festival-panel\.fp-vertical \.fp-art \.fp-name\s*\{[^}]*\}/s.exec(css)?.[0] || "";
+  assert.doesNotMatch(verticalName, /drop-shadow|mask-image|background-clip|text-fill-color/);
+  assert.match(css, /\.festival-panel\.fp-vertical \.fp-box \*\s*\{\s*text-shadow:\s*none/s);
+  assert.match(css, /\.fp-blessing-col\s*\{[^}]*font-size:\s*25px/s);
+  assert.match(css, /\.fp-art \.fp-details \.fp-summary\s*\{[^}]*font-size:\s*18px/s);
   assert.match(css, /\.festival-panel\.fp-vertical \.fp-art \.fp-seal\s*\{[^}]*grid-row:\s*2/s);
+  // 节气主印章用透明底素材，说明列贴列首落在宣纸实底内，实底连续淡出到透明。
+  assert.match(css, /\.festival-panel\.fp-vertical \.fp-art \.fp-seal-img\s*\{[^}]*width:\s*86px/s);
+  assert.match(css, /\.festival-panel\.fp-vertical \.fp-art \.fp-seal-img\s*\{[^}]*background:\s*none/s);
+  assert.match(css, /\.festival-panel\.fp-vertical \.fp-art \.fp-details\s*\{[^}]*justify-self:\s*start/s);
+  assert.match(css, /\.festival-panel\.fp-vertical \.fp-wash\s*\{[^}]*0\.96\)\s*86%/s);
   assert.match(css, /\.fp-blessing-col\s*\{[^}]*"STKaiti"/s);
   assert.match(css, /\.fp-day-label\s*\{[^}]*"KaiTi"/s);
   assert.match(css, /\.fp-summary\s*\{[^}]*text-shadow:\s*0 0 6px/s);

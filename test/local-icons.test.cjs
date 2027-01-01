@@ -72,6 +72,7 @@ test("import tool keeps the source directory read-only and records provenance", 
   assert.match(tool, /5\.webp/);
   assert.match(tool, /6\.png/);
   assert.match(tool, /GRID_ORDER/);
+  assert.match(tool, /inkRuns/, "seal grid is located by red ink projection, not uniform cells");
   if (!report) { t.skip("local icon provenance report is local-only"); return; }
   assert.match(report.source, /RjDir/);
   assert.ok(fs.existsSync(path.join(report.source, "5.webp")));

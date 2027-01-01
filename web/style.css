@@ -918,6 +918,16 @@ input[type="range"] { width: 100%; accent-color: var(--teal); }
   text-shadow: 0 2px 0 rgba(255, 255, 255, 0.92), 0 10px 26px rgba(var(--fp-rgb), 0.35);
   white-space: nowrap;
 }
+/* 节气创意艺术字大字：替代书法文字，保留原层级与位置，无发光/底框。 */
+.fp-name-image { writing-mode: horizontal-tb; text-orientation: mixed; }
+.fp-name-art {
+  display: block; width: clamp(176px, 15vw, 240px); height: auto;
+  background: none; border: 0; box-shadow: none; filter: none; opacity: 1;
+}
+.fp-name-sr {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
 .fp-rule {
   width: 68px; height: 2px; margin: 14px 0 16px;
   background: linear-gradient(90deg, var(--fp-accent), rgba(var(--fp-rgb), 0));
@@ -966,71 +976,82 @@ input[type="range"] { width: 100%; accent-color: var(--teal); }
 }
 
 /* 竖排国风版式：三列错落网格，左对齐、右侧留白。
-   超大毛笔书法主标题（红橙渐变 + 飞白笔触 + 金色光晕），
+   超大毛笔书法主标题采用高对比实色深朱红，不使用发光、光晕或飞白遮罩；
    主标题左侧细衬线竖排小字，右下方红色方形篆刻印章，
-   印章下方两列竖排红色行楷祝福语。 */
+   印章下方两列竖排深朱红行楷祝福语。 */
 .festival-panel.fp-vertical .fp-art {
   position: relative; z-index: 2;
   width: 100%; height: 100%; box-sizing: border-box;
   display: grid;
-  grid-template-columns: 30px clamp(104px, 9.4vw, 140px) minmax(0, 1fr);
+  grid-template-columns: 38px clamp(132px, 11.5vw, 168px) minmax(0, 1fr);
   grid-template-rows: auto auto auto;
   align-content: center; justify-content: start;
-  column-gap: clamp(12px, 1.3vw, 22px);
-  row-gap: 14px;
-  padding: clamp(30px, 6vh, 70px) clamp(16px, 2vw, 30px);
+  column-gap: clamp(10px, 1.1vw, 18px);
+  row-gap: 12px;
+  padding: clamp(24px, 5vh, 60px) clamp(14px, 1.8vw, 26px);
 }
+/* 竖排一律关闭白色柔光描边与光晕，靠实色与底色拉开对比。 */
+.festival-panel.fp-vertical .fp-box * { text-shadow: none; }
 .festival-panel.fp-vertical .fp-side {
   grid-column: 1; grid-row: 1 / -1;
-  display: flex; flex-direction: column; align-items: flex-start; gap: 16px;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 14px;
 }
 .fp-art .fp-side > * {
   writing-mode: vertical-rl;
   font-family: "STSong", "SimSun", "Songti SC", "Noto Serif CJK SC", serif;
-  font-weight: 400;
+  font-weight: 700;
 }
-.fp-art .fp-side .fp-kicker { font-size: 11px; letter-spacing: 0.2em; }
-.fp-art .fp-side .fp-day-label { font-size: 12.5px; letter-spacing: 0.12em; }
+.fp-art .fp-side .fp-kicker { font-size: 15px; letter-spacing: 0.16em; color: #8C1710; }
+.fp-art .fp-side .fp-day-label { font-size: 17px; letter-spacing: 0.1em; color: #8C1710; }
 .fp-art .fp-side .fp-proverb {
-  margin: 0; max-height: 42vh;
-  font-size: 12px; letter-spacing: 0.06em; font-weight: 400; color: var(--tip-ink);
+  margin: 0; max-height: 48vh;
+  font-size: 16px; letter-spacing: 0.06em; font-weight: 700; color: #202B24;
 }
-.fp-art .fp-side .fp-icon { width: 38px; height: 38px; opacity: 0.85; }
+.fp-art .fp-side .fp-icon { width: 46px; height: 46px; opacity: 1; }
 
-/* 主标题：书法字体 + 红橙渐变文字 + 极轻飞白纹理 + 金色光晕。 */
+/* 主标题：书法字体 + 实色深朱红，笔画更重更清晰；无渐变、无飞白遮罩、无金色光晕。 */
 .festival-panel.fp-vertical .fp-art .fp-name {
   grid-column: 2; grid-row: 1;
   writing-mode: vertical-rl; text-orientation: upright;
   margin: 0; white-space: nowrap;
   font-family: "STXingkai", "华文行楷", "FZShuTi", "STKaiti", "KaiTi", "Kaiti SC", serif;
-  font-size: clamp(84px, 8.2vw, 122px);
+  font-size: clamp(104px, 10vw, 152px);
   line-height: 1.02; letter-spacing: 0.02em; font-weight: 700;
-  color: transparent; text-shadow: none;
-  background: linear-gradient(165deg, #FFB347 0%, #F0672F 42%, #C62A1E 78%, #A81C16 100%);
-  -webkit-background-clip: text; background-clip: text;
-  -webkit-text-fill-color: transparent;
-  -webkit-mask-image: repeating-linear-gradient(94deg, rgba(0, 0, 0, 1) 0 3px,
-    rgba(0, 0, 0, 0.88) 3px 4px, rgba(0, 0, 0, 1) 4px 9px, rgba(0, 0, 0, 0.93) 9px 10px);
-  mask-image: repeating-linear-gradient(94deg, rgba(0, 0, 0, 1) 0 3px,
-    rgba(0, 0, 0, 0.88) 3px 4px, rgba(0, 0, 0, 1) 4px 9px, rgba(0, 0, 0, 0.93) 9px 10px);
-  filter: drop-shadow(0 0 10px rgba(240, 186, 92, 0.5)) drop-shadow(0 2px 1px rgba(255, 235, 205, 0.55));
+  color: #8E140C;
+  -webkit-text-stroke: 0.7px #5E0C07;
+  text-shadow: none; filter: none;
+}
+/* 竖排艺术字大字：两字上下叠放，与主标题列同宽，透明底落在宣纸实底上。 */
+.festival-panel.fp-vertical .fp-art .fp-name-image {
+  writing-mode: horizontal-tb; text-orientation: mixed;
+  font-size: inherit; letter-spacing: normal; line-height: 1;
+}
+.festival-panel.fp-vertical .fp-art .fp-name-art {
+  width: clamp(112px, 9.6vw, 146px); height: auto;
 }
 /* 红色方形篆刻印章：位于主标题右下方。 */
 .festival-panel.fp-vertical .fp-art .fp-seal {
   grid-column: 2; grid-row: 2; justify-self: end; align-self: start;
   position: relative; z-index: 2;
-  width: 58px; height: 58px;
+  width: 68px; height: 68px;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 1px;
   background: linear-gradient(145deg, #D8432F, #A81E18);
   border-radius: 3px;
-  box-shadow: inset 0 0 0 2px rgba(255, 236, 225, 0.72), 0 5px 14px rgba(150, 30, 20, 0.28);
+  box-shadow: inset 0 0 0 2px rgba(255, 236, 225, 0.72);
   color: #FFF3E8;
   font-family: "STZhongsong", "STKaiti", "SimSun", serif;
-  font-size: 21px; font-weight: 700; line-height: 1.05;
-  text-shadow: 0 1px 1px rgba(120, 20, 15, 0.5);
+  font-size: 25px; font-weight: 700; line-height: 1.05;
 }
 .fp-seal-char { display: block; }
+/* 节气主题用本地红篆刻印章替代文本方章：放大到主印章尺寸，透明底无白块。 */
+.festival-panel.fp-vertical .fp-art .fp-seal-img {
+  grid-column: 2; grid-row: 2; justify-self: end; align-self: start;
+  position: relative; z-index: 2;
+  width: 86px; height: 86px;
+  object-fit: contain;
+  background: none; border: 0; box-shadow: none; filter: none;
+}
 /* 印章下方两列竖排红色行楷祝福语。 */
 .festival-panel.fp-vertical .fp-art .fp-blessing {
   grid-column: 2; grid-row: 3;
@@ -1041,29 +1062,44 @@ input[type="range"] { width: 100%; accent-color: var(--teal); }
 }
 .fp-blessing-col {
   font-family: "STKaiti", "KaiTi", "Kaiti SC", serif;
-  font-size: 19px; font-weight: 700; line-height: 1.7; letter-spacing: 0.08em;
-  color: #B83124;
-  text-shadow: 0 0 5px rgba(255, 250, 244, 0.95);
+  font-size: 25px; font-weight: 700; line-height: 1.7; letter-spacing: 0.08em;
+  color: #9E1B12;
+  text-shadow: none;
 }
 .festival-panel.fp-vertical .fp-art .fp-details {
   grid-column: 3; grid-row: 1 / -1;
   writing-mode: vertical-rl;
   display: flex; flex-direction: column; align-items: flex-start; gap: 14px;
+  /* 贴列首收缩到内容宽度，让各列竖排说明落在宣纸实底内而非池塘淡出区。 */
+  justify-self: start;
 }
 .fp-art .fp-details .fp-summary {
-  margin: 0; max-width: none; max-inline-size: 56vh;
-  font-size: 13.5px; line-height: 1.85; font-weight: 400;
+  margin: 0; max-width: none; max-inline-size: 60vh;
+  font-size: 18px; line-height: 1.8; font-weight: 700; color: #202B24;
 }
 .fp-art .fp-details .fp-meta {
   border-top: 0; padding-top: 0;
   border-block-start: 1px dashed rgba(var(--fp-rgb), 0.5);
-  padding-block-start: 10px; font-size: 10.5px;
+  padding-block-start: 10px; font-size: 14px; color: #202B24;
 }
 .fp-art .fp-details .fp-eve-note {
-  font-size: 11px; letter-spacing: 0.14em; color: var(--fp-accent);
+  font-size: 14px; letter-spacing: 0.14em; color: #8C1710;
 }
-.festival-panel.fp-vertical .fp-watermark { opacity: calc(var(--fp-opacity) * 0.08); }
-.festival-panel.fp-solemn.fp-vertical .fp-blessing-col { color: #7A5148; }
+/* 竖排文字整体放大后，把宣纸实底延伸到说明列，再向右连续淡出到透明；
+   靠底色而非柔光描边保证高对比，右端仍完全透明（--fp-edge 可调）。 */
+.festival-panel.fp-vertical .fp-wash {
+  background:
+    radial-gradient(85% 62% at 8% 44%, rgba(var(--tip-rgb), 0.12), transparent 74%),
+    radial-gradient(80% 58% at 18% 50%, rgba(var(--fp-rgb), 0.15), transparent 76%),
+    linear-gradient(90deg, rgba(252, 251, 247, 1) 0%, rgba(252, 251, 247, 0.96) 86%,
+      rgba(252, 251, 247, var(--fp-edge)) 99%, rgba(252, 251, 247, 0));
+}
+.festival-panel.fp-solemn.fp-vertical .fp-wash {
+  background: linear-gradient(90deg, rgba(250, 250, 248, 1) 0%, rgba(250, 250, 248, 0.96) 86%,
+    rgba(250, 250, 248, var(--fp-edge)) 99%, rgba(250, 250, 248, 0));
+}
+.festival-panel.fp-vertical .fp-watermark { opacity: calc(var(--fp-opacity) * 0.12); }
+.festival-panel.fp-solemn.fp-vertical .fp-blessing-col { color: #6A332B; }
 .festival-panel.fp-solemn.fp-vertical .fp-seal { filter: saturate(0.72); }
 
 @media (max-width: 900px) {
@@ -1074,11 +1110,18 @@ input[type="range"] { width: 100%; accent-color: var(--teal); }
   .fp-summary { font-size: 13px; line-height: 1.85; }
   .fp-blessing { font-size: 16px; }
   .festival-panel.fp-vertical .fp-art {
-    grid-template-columns: 26px clamp(72px, 9.4vw, 100px) minmax(0, 1fr);
-    column-gap: 10px;
+    grid-template-columns: 30px clamp(88px, 11.5vw, 120px) minmax(0, 1fr);
+    column-gap: 8px;
   }
-  .festival-panel.fp-vertical .fp-art .fp-name { font-size: clamp(58px, 8.2vw, 84px); }
-  .fp-blessing-col { font-size: 15px; }
+  .festival-panel.fp-vertical .fp-art .fp-name { font-size: clamp(72px, 10vw, 104px); }
+  .festival-panel.fp-vertical .fp-art .fp-name-art { width: clamp(82px, 10vw, 116px); }
+  .festival-panel.fp-vertical .fp-art .fp-seal-img { width: 64px; height: 64px; }
+  .fp-blessing-col { font-size: 19px; }
+  .fp-art .fp-side .fp-kicker { font-size: 12px; }
+  .fp-art .fp-side .fp-day-label { font-size: 14px; }
+  .fp-art .fp-side .fp-proverb { font-size: 13px; }
+  .fp-art .fp-details .fp-summary { font-size: 15px; }
+  .fp-art .fp-details .fp-meta, .fp-art .fp-details .fp-eve-note { font-size: 12px; }
 }
 
 /* 无障碍：键盘 Tab 可见焦点样式（隐藏面板由 .hidden / [hidden] 自动跳过） */

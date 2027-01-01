@@ -47,15 +47,21 @@ if (!app || !BrowserWindow) {
         const el = document.getElementById('festival-panel');
         const cs = (sel) => getComputedStyle(el.querySelector(sel));
         const name = cs('.fp-name'), summary = cs('.fp-summary'), seal = cs('.fp-seal');
+        const blessing = cs('.fp-blessing-col'), kicker = cs('.fp-side .fp-kicker');
         const rect = el.getBoundingClientRect();
         return {
           state: window.FestivalPanel.state(),
           nameFont: parseFloat(name.fontSize), summaryFont: parseFloat(summary.fontSize),
+          blessingFont: parseFloat(blessing.fontSize), kickerFont: parseFloat(kicker.fontSize),
           nameFamily: name.fontFamily, summaryFamily: summary.fontFamily,
+          nameColor: name.color, nameShadow: name.textShadow, nameFilter: name.filter,
+          nameStroke: name.webkitTextStrokeWidth,
+          summaryShadow: summary.textShadow, blessingShadow: blessing.textShadow,
           nameZ: name.zIndex, sealZ: seal.zIndex, washZ: cs('.fp-wash').zIndex,
           washOpacity: cs('.fp-wash').opacity, nameOpacity: name.opacity,
           width: rect.width, viewport: window.innerWidth,
           writingMode: name.writingMode, sealBg: seal.backgroundImage,
+          nameRight: el.querySelector('.fp-name').getBoundingClientRect().right,
           nameLeft: el.querySelector('.fp-name').getBoundingClientRect().left,
           sideLeft: el.querySelector('.fp-side').getBoundingClientRect().left,
           copyLeft: el.querySelector('.fp-summary').getBoundingClientRect().left,
@@ -82,7 +88,7 @@ if (!app || !BrowserWindow) {
       })()`);
 
       // 开关与总开关都能收起面板；预热态与节气态文案正确。
-      const switches = await run(`(() => {
+      const switches = await run(`(async () => {
         const hidden = () => document.getElementById('festival-panel').classList.contains('hidden');
         const show = () => { window.FestivalPanel.refresh(); return hidden(); };
         localStorage.setItem('bitan.festival.panel', '0');
@@ -98,13 +104,24 @@ if (!app || !BrowserWindow) {
           windowStart: '', windowEnd: '', tz: window.FestivalCalendar.DEFAULT_TZ });
         window.FestivalPanel.refresh();
         const term = window.FestivalPanel.state();
+        const sealImg = document.querySelector('#festival-panel .fp-seal-img');
+        if (sealImg && !(sealImg.complete && sealImg.naturalWidth > 0)) {
+          await new Promise((r) => {
+            sealImg.addEventListener('load', r, { once: true });
+            sealImg.addEventListener('error', r, { once: true });
+            setTimeout(r, 2000);
+          });
+        }
+        const termSeal = sealImg ? { src: sealImg.getAttribute('src'),
+          width: getComputedStyle(sealImg).width, background: getComputedStyle(sealImg).backgroundImage,
+          loaded: sealImg.complete && sealImg.naturalWidth > 0 } : null;
         const s = window.FestivalCalendar.themeFor('term-shuangjiang');
         window.FestivalCalendar.resolve = () => Object.assign({}, s, {
           phase: 'eve', dayIndex: -1, totalDays: 1, dayKey: '', festivalDay: '',
           windowStart: '', windowEnd: '', tz: window.FestivalCalendar.DEFAULT_TZ });
         window.FestivalPanel.refresh();
         const eve = window.FestivalPanel.state();
-        return { panelOff, festivalOff, restored, term, eve };
+        return { panelOff, festivalOff, restored, term, eve, termSeal };
       })()`);
       // 连续多日：中秋窗口的每一日（含预热日）祝福、谚语、当日小标题都不同。
       const daily = await run(`(() => {
@@ -140,8 +157,56 @@ if (!app || !BrowserWindow) {
           backToVertical: box() };
       })()`);
       await new Promise((r) => setTimeout(r, 300));
-      const imagesOk = await run(`Array.from(document.querySelectorAll('#festival-panel img'))
-        .every((n) => n.complete && n.naturalWidth > 0)`);
+      const imagesOk = await run(`(() => {
+        const imgs = Array.from(document.querySelectorAll('#festival-panel img'));
+        return { count: imgs.length, ok: imgs.length >= 2 && imgs.every((n) => n.complete && n.naturalWidth > 0) };
+      })()`);
+
+      // 四种「节气图片样式」切换：主印章位、侧栏小图与文本方章按选项变化且图片真实加载。
+      const styles = await run(`(async () => {
+        const t = window.FestivalCalendar.themeFor('term-lichun');
+        window.FestivalCalendar.resolve = () => Object.assign({}, t, {
+          phase: 'festival', dayIndex: 0, totalDays: t.days, priority: t.priority,
+          dayKey: '', festivalDay: '', windowStart: '', windowEnd: '', tz: window.FestivalCalendar.DEFAULT_TZ });
+        const out = {};
+        for (const s of ['seal', 'lantern', 'emoji', 'none']) {
+          localStorage.setItem('bitan.festival.panel.termIcon', s);
+          window.FestivalPanel.refresh();
+          await new Promise((r) => setTimeout(r, 120));
+          const imgs = Array.from(document.querySelectorAll('#festival-panel img'));
+          const st = window.FestivalPanel.state();
+          out[s] = { termIcon: st.termIcon, icon: st.icon, seal: st.seal, sealImg: st.sealImg,
+            imgCount: imgs.length, imgsLoaded: imgs.every((n) => n.complete && n.naturalWidth > 0) };
+        }
+        localStorage.removeItem('bitan.festival.panel.termIcon');
+        window.FestivalPanel.refresh();
+        return out;
+      })()`);
+
+      // 「节气名称大字」切换：书法文字 ↔ 对应节气创意艺术字图片（竖排/横排）。
+      const nameStyles = await run(`(async () => {
+        const out = {};
+        for (const s of ['calligraphy', 'art']) {
+          localStorage.setItem('bitan.festival.panel.termName', s);
+          window.FestivalPanel.refresh();
+          await new Promise((r) => setTimeout(r, 120));
+          const st = window.FestivalPanel.state();
+          const img = document.querySelector('#festival-panel .fp-name-art');
+          out[s] = { termName: st.termName, name: st.name, nameArt: st.nameArt,
+            hasArtImg: !!img, loaded: img ? img.complete && img.naturalWidth > 0 : true,
+            nameText: (document.querySelector('#festival-panel .fp-name') || {}).textContent || '' };
+        }
+        localStorage.setItem('bitan.festival.panel.vertical', '0');
+        window.FestivalPanel.refresh();
+        await new Promise((r) => setTimeout(r, 120));
+        const hImg = document.querySelector('#festival-panel .fp-name-art');
+        out.horizontal = { nameArt: window.FestivalPanel.state().nameArt,
+          loaded: hImg ? hImg.complete && hImg.naturalWidth > 0 : false };
+        localStorage.removeItem('bitan.festival.panel.vertical');
+        localStorage.removeItem('bitan.festival.panel.termName');
+        window.FestivalPanel.refresh();
+        return out;
+      })()`);
 
       const st = theme.state;
       const ok = ready === true && off.visible === false &&
@@ -155,6 +220,10 @@ if (!app || !BrowserWindow) {
         Number(theme.nameZ) >= 3 && Number(theme.nameZ) > Number(theme.sealZ) &&
         Number(theme.nameZ) > Number(theme.washZ) &&
         theme.writingMode === "vertical-rl" && theme.sideLeft < theme.nameLeft &&
+        theme.nameFont >= 104 && theme.blessingFont >= 25 && theme.summaryFont >= 18 && theme.kickerFont >= 15 &&
+        theme.nameColor === "rgb(142, 20, 12)" && theme.nameShadow === "none" && theme.nameFilter === "none" &&
+        theme.summaryShadow === "none" && theme.blessingShadow === "none" &&
+        parseFloat(theme.nameStroke) > 0 && theme.nameRight <= theme.width + 1 &&
         /gradient/.test(theme.sealBg) &&
         theme.nameLeft < theme.copyLeft &&
         daily.out.length === 4 &&
@@ -171,10 +240,30 @@ if (!app || !BrowserWindow) {
         dim.opacity === "0.40" && Math.abs(Number(dim.wash) - 0.4) < 0.01 && dim.name === "1" &&
         switches.panelOff === true && switches.festivalOff === true && switches.restored === false &&
         switches.term.visible === true && switches.term.kicker === "二十四节气 · 春" &&
-        switches.term.name === "立春" && switches.term.icon === "assets/term-seal-lichun.png" &&
-        switches.term.seal === "立春" &&
-        switches.eve.name === "霜降" && switches.eve.theme.phase === "eve" && imagesOk === true;
-      finish({ ok, ready, off, theme, stable, dim, switches, daily, layout, imagesOk });
+        switches.term.name === "立春" && switches.term.icon === "assets/term-lantern-lichun.png" &&
+        switches.term.seal === "" && switches.term.sealImg === "assets/term-seal-lichun.png" &&
+        switches.termSeal && switches.termSeal.loaded === true &&
+        parseFloat(switches.termSeal.width) >= 80 && switches.termSeal.background === "none" &&
+        switches.eve.name === "霜降" && switches.eve.theme.phase === "eve" &&
+        imagesOk.count >= 2 && imagesOk.ok === true &&
+        styles.seal.termIcon === "seal" && styles.seal.sealImg === "assets/term-seal-lichun.png" &&
+        styles.seal.icon === "assets/term-lantern-lichun.png" && styles.seal.seal === "" &&
+        styles.seal.imgCount === 3 && styles.seal.imgsLoaded === true &&
+        styles.lantern.termIcon === "lantern" && styles.lantern.sealImg === "assets/term-lantern-lichun.png" &&
+        styles.lantern.icon === "assets/term-seal-lichun.png" && styles.lantern.imgsLoaded === true &&
+        styles.emoji.termIcon === "emoji" && styles.emoji.sealImg === "" && styles.emoji.seal === "立春" &&
+        styles.emoji.icon === "assets/festival-icon-term-lichun.png" &&
+        styles.emoji.imgCount === 2 && styles.emoji.imgsLoaded === true &&
+        styles.none.termIcon === "none" && styles.none.sealImg === "" && styles.none.seal === "立春" &&
+        styles.none.icon === "" && styles.none.imgCount === 0 && styles.none.imgsLoaded === true &&
+        nameStyles.calligraphy.termName === "calligraphy" && nameStyles.calligraphy.hasArtImg === false &&
+        nameStyles.calligraphy.name === "立春" &&
+        nameStyles.art.termName === "art" && nameStyles.art.name === "立春" &&
+        nameStyles.art.nameText === "立春" && nameStyles.art.hasArtImg === true &&
+        nameStyles.art.loaded === true && nameStyles.art.nameArt === "assets/term-art-lichun.png" &&
+        nameStyles.horizontal.nameArt === "assets/term-art-h-lichun.png" &&
+        nameStyles.horizontal.loaded === true;
+      finish({ ok, ready, off, theme, stable, dim, switches, daily, layout, imagesOk, styles, nameStyles });
     } catch (error) {
       finish({ ok: false, error: String(error.stack || error) });
     }

@@ -10,6 +10,7 @@
 //   --settings      节日美化设置入口截图
 //   --daily         日常（无节日/节气主题）浮层在不同时钟颜色/亮度下的对照截图
 //   --panel         节日/节气左侧 1/3 信息面板截图（代表主题 + 预热态 + 透明度对照）
+//   --term-icons    24 节气图片总览（印章/灯笼/彩色三素材 + 创意艺术字大字）+ 样式与大字面板对照
 const electron = require("electron");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -85,12 +86,13 @@ const settingsMode = argv.includes("--settings");
 const dailyMode = argv.includes("--daily");
 const panelMode = argv.includes("--panel");
 const termsMode = argv.includes("--terms");
-const closeUp = !!tipOnly || dailyMode;
-const mode = panelMode ? "panel" : dailyMode ? "daily" : settingsMode ? "settings" : (tipOnly ? (eveMode ? "tip-eve" : "tip-only")
+const termIconsMode = argv.includes("--term-icons");
+const closeUp = !!tipOnly || dailyMode || termIconsMode;
+const mode = termIconsMode ? "term-icons" : panelMode ? "panel" : dailyMode ? "daily" : settingsMode ? "settings" : (tipOnly ? (eveMode ? "tip-eve" : "tip-only")
   : (termsMode ? "terms" : "all"));
 
 function finish(report, error) {
-  const name = panelMode ? "report-panel.json" : dailyMode ? "report-daily.json"
+  const name = termIconsMode ? "report-term-icons.json" : panelMode ? "report-panel.json" : dailyMode ? "report-daily.json"
     : settingsMode ? "report-settings.json"
     : (tipOnly ? (eveMode ? "report-tip-eve.json" : "report-tip.json")
       : (termsMode ? "report-terms.json" : "report.json"));
@@ -243,6 +245,148 @@ electron.app.whenReady().then(async () => {
       return;
     }
 
+    // 24 节气图片总览（印章 / 灯笼 / 彩色图标）+ 四种「节气图片样式」面板对照。
+    if (termIconsMode) {
+      const order = ["lichun", "yushui", "jingzhe", "chunfen", "qingming", "guyu",
+        "lixia", "xiaoman", "mangzhong", "xiazhi", "xiaoshu", "dashu",
+        "liqiu", "chushu", "bailu", "qiufen", "hanlu", "shuangjiang",
+        "lidong", "xiaoxue", "daxue", "dongzhi", "xiaohan", "dahan"];
+      const names = Object.fromEntries(Calendar.TERMS.map((t) => [t.key.replace(/^term-/, ""), t.name]));
+      const sheet = await win.webContents.executeJavaScript(`(async () => {
+        const order = ${JSON.stringify(order)}, names = ${JSON.stringify(names)};
+        const load = async (src) => { const i = new Image(); i.src = src; await i.decode(); return i; };
+        const sets = await Promise.all(order.map((k) => Promise.all([
+          load('assets/term-seal-' + k + '.png'),
+          load('assets/term-lantern-' + k + '.png'),
+          load('assets/festival-icon-term-' + k + '.png'),
+        ])));
+        const CW = 248, CH = 156, GAP = 12, PAD = 24;
+        const c = document.createElement('canvas');
+        c.width = PAD * 2 + 6 * (CW + GAP); c.height = 98 + 4 * (CH + GAP);
+        const x = c.getContext('2d');
+        x.fillStyle = '#FCFBF7'; x.fillRect(0, 0, c.width, c.height);
+        x.fillStyle = '#8E140C'; x.font = 'bold 26px "STSong",serif';
+        x.fillText('二十四节气图片总览 · 三种可选图片素材', PAD, 38);
+        x.fillStyle = '#6B5A4E'; x.font = '14px sans-serif';
+        x.fillText('每组从左到右：红篆刻印章 · 书法灯笼 · 彩色节气图标（均为 128×128 透明 PNG，运行时不联网）', PAD, 64);
+        for (let i = 0; i < order.length; i++) {
+          const col = i % 6, row = Math.floor(i / 6);
+          const px = PAD + col * (CW + GAP), py = 98 + row * (CH + GAP);
+          x.fillStyle = '#F5F1E8'; x.fillRect(px, py, CW, CH);
+          x.strokeStyle = '#E4DAC8'; x.strokeRect(px + .5, py + .5, CW - 1, CH - 1);
+          x.fillStyle = '#2E241E'; x.font = 'bold 18px "STSong",serif';
+          x.fillText(names[order[i]], px + 12, py + 26);
+          x.fillStyle = '#8A7B6B'; x.font = '11px sans-serif'; x.fillText(order[i], px + 64, py + 25);
+          for (let j = 0; j < 3; j++) x.drawImage(sets[i][j], px + 8 + j * 78, py + 40, 74, 74);
+          x.fillStyle = '#7A6D5E'; x.font = '11px sans-serif';
+          ['红篆刻印章', '书法灯笼', '彩色图标'].forEach((t, j) => x.fillText(t, px + 8 + j * 78, py + 134));
+        }
+        return c.toDataURL('image/png');
+      })()`);
+      const sheetBuf = Buffer.from(sheet.slice(sheet.indexOf(",") + 1), "base64");
+      fs.writeFileSync(path.join(outDir, "term-icons-sheet.png"), sheetBuf);
+      report.push({ file: "term-icons-sheet.png", bytes: sheetBuf.length, terms: order.length, styles: 3 });
+      console.log("shot term-icons-sheet.png", sheetBuf.length);
+
+      // 24 节气「创意艺术字大字」可选图片总览（竖排两字上下）。
+      const artSheet = await win.webContents.executeJavaScript(`(async () => {
+        const order = ${JSON.stringify(order)}, names = ${JSON.stringify(names)};
+        const load = async (src) => { const i = new Image(); i.src = src; await i.decode(); return i; };
+        const imgs = await Promise.all(order.map(k => load('assets/term-art-' + k + '.png')));
+        const CW = 130, CH = 300, GAP = 8, PAD = 22;
+        const c = document.createElement('canvas');
+        c.width = PAD * 2 + 8 * (CW + GAP); c.height = 88 + 3 * (CH + GAP);
+        const x = c.getContext('2d');
+        x.fillStyle = '#FCFBF7'; x.fillRect(0, 0, c.width, c.height);
+        x.fillStyle = '#8E140C'; x.font = 'bold 26px "STSong",serif';
+        x.fillText('二十四节气创意艺术字大字总览 · 对应 1.jpg / 2.jpg / 3.jpg', PAD, 38);
+        x.fillStyle = '#6B5A4E'; x.font = '14px sans-serif';
+        x.fillText('设置项「节气名称大字 → 创意艺术字图片」启用；透明 PNG，运行时不联网（128×256 竖排 / 256×128 横排）', PAD, 64);
+        for (let i = 0; i < order.length; i++) {
+          const col = i % 8, row = Math.floor(i / 8);
+          const px = PAD + col * (CW + GAP), py = 88 + row * (CH + GAP);
+          x.fillStyle = '#F5F1E8'; x.fillRect(px, py, CW, CH);
+          x.strokeStyle = '#E4DAC8'; x.strokeRect(px + .5, py + .5, CW - 1, CH - 1);
+          x.drawImage(imgs[i], px + (CW - 106) / 2, py + 12, 106, 212);
+          x.fillStyle = '#2E241E'; x.font = 'bold 16px "STSong",serif'; x.textAlign = 'center';
+          x.fillText(names[order[i]] + ' ' + order[i], px + CW / 2, py + 252);
+          x.textAlign = 'left';
+        }
+        return c.toDataURL('image/png');
+      })()`);
+      const artBuf = Buffer.from(artSheet.slice(artSheet.indexOf(",") + 1), "base64");
+      fs.writeFileSync(path.join(outDir, "term-art-sheet.png"), artBuf);
+      report.push({ file: "term-art-sheet.png", bytes: artBuf.length, terms: order.length });
+      console.log("shot term-art-sheet.png", artBuf.length);
+
+      const theme = Calendar.themeFor("term-lichun");
+      const forced = Object.assign({}, theme, {
+        phase: "festival", dayIndex: 0, totalDays: theme.days, priority: theme.priority,
+        dayKey: "", festivalDay: "", windowStart: "", windowEnd: "", tz: Calendar.DEFAULT_TZ,
+      });
+      for (const style of ["seal", "lantern", "emoji", "none"]) {
+        await run(`(() => {
+          window.FestivalCalendar.resolve = () => (${JSON.stringify(forced)});
+          localStorage.setItem('bitan.festival.panel', '1');
+          localStorage.setItem('bitan.festival.panel.termIcon', ${JSON.stringify(style)});
+          window.SolarTermTip.hide();
+          window.FestivalPanel.refresh();
+          const p = document.getElementById('festival-panel');
+          p.style.animation = 'none'; p.style.opacity = '1'; p.style.transform = 'none';
+          return true;
+        })()`);
+        const expected = style === "none" ? 0 : (style === "emoji" ? 2 : 3);
+        for (let i = 0; i < 20; i++) {
+          const ready = await run(`(() => {
+            const imgs = Array.from(document.querySelectorAll('#festival-panel img'));
+            return imgs.length === ${expected} && imgs.every((n) => n.complete && n.naturalWidth > 0);
+          })()`);
+          if (ready) break;
+          await sleep(100);
+        }
+        await sleep(450);
+        const state = await run("window.FestivalPanel.state()");
+        const buf = (await win.webContents.capturePage()).toPNG();
+        const file = "panel-term-lichun-style-" + style + ".png";
+        fs.writeFileSync(path.join(outDir, file), buf);
+        report.push({ style, file, bytes: buf.length, state });
+        console.log("shot", file, buf.length);
+      }
+      // 「节气名称大字 → 创意艺术字图片」面板对照（竖排 + 横排）。
+      for (const [label, vertical] of [["vertical", "1"], ["horizontal", "0"]]) {
+        await run(`(() => {
+          window.FestivalCalendar.resolve = () => (${JSON.stringify(forced)});
+          localStorage.setItem('bitan.festival.panel', '1');
+          localStorage.setItem('bitan.festival.panel.vertical', ${JSON.stringify(vertical)});
+          localStorage.setItem('bitan.festival.panel.termName', 'art');
+          localStorage.removeItem('bitan.festival.panel.termIcon');
+          window.SolarTermTip.hide();
+          window.FestivalPanel.refresh();
+          const p = document.getElementById('festival-panel');
+          p.style.animation = 'none'; p.style.opacity = '1'; p.style.transform = 'none';
+          return true;
+        })()`);
+        for (let i = 0; i < 20; i++) {
+          const ready = await run(`(() => {
+            const imgs = Array.from(document.querySelectorAll('#festival-panel img'));
+            return imgs.length > 0 && imgs.every((n) => n.complete && n.naturalWidth > 0);
+          })()`);
+          if (ready) break;
+          await sleep(100);
+        }
+        await sleep(450);
+        const state = await run("window.FestivalPanel.state()");
+        const buf = (await win.webContents.capturePage()).toPNG();
+        const file = "panel-term-lichun-name-art-" + label + ".png";
+        fs.writeFileSync(path.join(outDir, file), buf);
+        report.push({ nameArt: label, file, bytes: buf.length, state });
+        console.log("shot", file, buf.length);
+      }
+      await run("localStorage.removeItem('bitan.festival.panel.termName')");
+      finish(report);
+      return;
+    }
+
     // 左侧 1/3 信息面板：注入代表主题，隐藏悬停浮层，只截面板效果。
     if (panelMode) {
       const cases = [
@@ -277,6 +421,8 @@ electron.app.whenReady().then(async () => {
           ${c.edge !== undefined ? `localStorage.setItem('bitan.festival.panel.edge', ${JSON.stringify(c.edge)});`
             : "localStorage.removeItem('bitan.festival.panel.edge');"}
           localStorage.setItem('bitan.festival.panel.vertical', ${JSON.stringify(c.vertical === false ? "0" : "1")});
+          localStorage.removeItem('bitan.festival.panel.termIcon');
+          localStorage.removeItem('bitan.festival.panel.termName');
           window.SolarTermTip.hide();
           window.FestivalPanel.refresh();
           // 截图取最终态，跳过 0.5s 入场动画，避免落在半透明/位移的初始帧。

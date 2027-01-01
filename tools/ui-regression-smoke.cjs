@@ -97,6 +97,10 @@ app.whenReady().then(async () => {
       edge: document.getElementById("festival-panel-edge")?.value,
       edgeOutput: document.getElementById("festival-panel-edge-value")?.textContent,
       vertical: document.getElementById("festival-panel-vertical")?.checked,
+      termIcon: document.getElementById("festival-panel-term-icon")?.value,
+      termIconOptions: document.querySelectorAll("#festival-panel-term-icon option").length,
+      termName: document.getElementById("festival-panel-term-name")?.value,
+      termNameOptions: document.querySelectorAll("#festival-panel-term-name option").length,
       container: document.getElementById("festival-panel")?.className,
     }))()`);
     assert.equal(panelDefaults.checkbox, true, "节日面板开关默认开启");
@@ -105,6 +109,10 @@ app.whenReady().then(async () => {
     assert.equal(panelDefaults.edge, "0", "底色右端浓度默认 0（完全淡出）");
     assert.equal(panelDefaults.edgeOutput, "0%");
     assert.equal(panelDefaults.vertical, true, "竖排默认开启");
+    assert.equal(panelDefaults.termIcon, "seal", "节气图片样式默认红篆刻印章");
+    assert.equal(panelDefaults.termIconOptions, 4, "节气图片样式应有四种可选");
+    assert.equal(panelDefaults.termName, "calligraphy", "节气名称大字默认书法文字");
+    assert.equal(panelDefaults.termNameOptions, 2, "节气名称大字应有书法与艺术字两种可选");
     assert.match(panelDefaults.container, /festival-panel hidden/);
     const panelChange = await run(`(() => {
       const range = document.getElementById("festival-panel-opacity");
@@ -115,19 +123,29 @@ app.whenReady().then(async () => {
       edge.value = "100"; edge.dispatchEvent(new Event("input", { bubbles: true }));
       const vbox = document.getElementById("festival-panel-vertical");
       vbox.checked = false; vbox.dispatchEvent(new Event("change", { bubbles: true }));
+      const iconSel = document.getElementById("festival-panel-term-icon");
+      iconSel.value = "emoji"; iconSel.dispatchEvent(new Event("change", { bubbles: true }));
+      const nameSel = document.getElementById("festival-panel-term-name");
+      nameSel.value = "art"; nameSel.dispatchEvent(new Event("change", { bubbles: true }));
       const changed = { stored: localStorage.getItem("bitan.festival.panel.opacity"),
         enabled: window.FestivalPanel.settings().enabled,
         output: document.getElementById("festival-panel-opacity-value").textContent,
         edgeStored: localStorage.getItem("bitan.festival.panel.edge"),
         edgeOutput: document.getElementById("festival-panel-edge-value").textContent,
-        vertical: window.FestivalPanel.settings().vertical };
+        vertical: window.FestivalPanel.settings().vertical,
+        termIconStored: localStorage.getItem("bitan.festival.panel.termIcon"),
+        termIcon: window.FestivalPanel.settings().termIcon,
+        termNameStored: localStorage.getItem("bitan.festival.panel.termName"),
+        termName: window.FestivalPanel.settings().termName };
       localStorage.removeItem("bitan.festival.panel.opacity");
       localStorage.removeItem("bitan.festival.panel.edge");
       localStorage.removeItem("bitan.festival.panel.vertical");
+      localStorage.removeItem("bitan.festival.panel.termIcon");
+      localStorage.removeItem("bitan.festival.panel.termName");
       localStorage.removeItem("bitan.festival.panel");
       range.value = "88"; document.getElementById("festival-panel-opacity-value").textContent = "88%";
       edge.value = "0"; document.getElementById("festival-panel-edge-value").textContent = "0%";
-      vbox.checked = true;
+      vbox.checked = true; iconSel.value = "seal"; nameSel.value = "calligraphy";
       box.checked = true; window.FestivalPanel.refresh();
       return changed;
     })()`);
@@ -137,6 +155,10 @@ app.whenReady().then(async () => {
     assert.equal(panelChange.edgeStored, "100", "右端浓度滑块应写入 localStorage");
     assert.equal(panelChange.edgeOutput, "100%");
     assert.equal(panelChange.vertical, false, "竖排开关应实时生效");
+    assert.equal(panelChange.termIconStored, "emoji", "节气图片样式应写入 localStorage");
+    assert.equal(panelChange.termIcon, "emoji", "节气图片样式应实时生效");
+    assert.equal(panelChange.termNameStored, "art", "节气名称大字应写入 localStorage");
+    assert.equal(panelChange.termName, "art", "节气名称大字应实时生效");
     await run('document.getElementById("btn-fish").click()');
     // 紧凑布局回归：窗口宽高受限、无横向溢出、节日美化卡片跨两列且内部两列。
     const fishLayout = await run(`(() => {

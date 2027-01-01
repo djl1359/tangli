@@ -173,7 +173,38 @@
   function lanternFor(key) {
     return /^term-/.test(String(key || "")) ? "assets/term-lantern-" + termStem(key) + ".png" : "";
   }
+  // 24 节气创意艺术字大字：从本机 1.jpg / 2.jpg / 3.jpg 切出，
+  // 竖排两字上下（128×256）、横排两字左右（256×128），均为透明 PNG。
+  function artNameFor(key, vertical) {
+    return /^term-/.test(String(key || ""))
+      ? "assets/term-art-" + (vertical === false ? "h-" : "") + termStem(key) + ".png"
+      : "";
+  }
 
-  return { CONTENT, KEYS, DAILY, ICON_PREFIX, contentFor, iconFor, variantsFor, variantIndex,
-    localIconFor, lanternFor };
+  // 节气图片可选样式：主印章位（竖排右下方）、侧栏小图与淡水印的搭配。
+  //   seal    红篆刻印章（主）+ 书法灯笼（侧栏/水印），默认
+  //   lantern 书法灯笼（主）+ 红篆刻印章（侧栏/水印）
+  //   emoji   彩色节气图标（侧栏/水印）+ 文本方章（主）
+  //   none    仅文字，不显示节气图片
+  const TERM_ICON_STYLES = ["seal", "lantern", "emoji", "none"];
+  function termIconsFor(key, style) {
+    const chosen = TERM_ICON_STYLES.includes(style) ? style : "seal";
+    if (!/^term-/.test(String(key || ""))) {
+      return { style: chosen, main: "", side: iconFor(key), watermark: iconFor(key), textSeal: true };
+    }
+    const seal = localIconFor(key), lantern = lanternFor(key), emoji = iconFor(key);
+    if (chosen === "lantern") {
+      return { style: chosen, main: lantern, side: seal, watermark: seal, textSeal: false };
+    }
+    if (chosen === "emoji") {
+      return { style: chosen, main: "", side: emoji, watermark: emoji, textSeal: true };
+    }
+    if (chosen === "none") {
+      return { style: chosen, main: "", side: "", watermark: "", textSeal: true };
+    }
+    return { style: "seal", main: seal, side: lantern, watermark: lantern, textSeal: false };
+  }
+
+  return { CONTENT, KEYS, DAILY, ICON_PREFIX, TERM_ICON_STYLES, contentFor, iconFor, variantsFor, variantIndex,
+    localIconFor, lanternFor, termIconsFor, artNameFor };
 });

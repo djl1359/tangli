@@ -54,6 +54,10 @@
   const festivalPanelOpacityKey = "bitan.festival.panel.opacity";
   const festivalPanelEdgeKey = "bitan.festival.panel.edge";
   const festivalPanelVerticalKey = "bitan.festival.panel.vertical";
+  const festivalPanelTermIconKey = "bitan.festival.panel.termIcon";
+  const festivalPanelTermIconStyles = ["seal", "lantern", "emoji", "none"];
+  const festivalPanelTermNameKey = "bitan.festival.panel.termName";
+  const festivalPanelTermNameStyles = ["calligraphy", "art"];
   const festivalPanelDefaultOpacity = 88;
   const festivalPanelDefaultEdge = 0;
   const skin = () => window.journalSkin;
@@ -1197,6 +1201,18 @@
       catch (_) { /* The setting is optional. */ }
       window.FestivalPanel?.refresh();
     });
+    $("festival-panel-term-icon").addEventListener("change", (event) => {
+      const style = festivalPanelTermIconStyles.includes(event.target.value) ? event.target.value : "seal";
+      try { localStorage.setItem(festivalPanelTermIconKey, style); }
+      catch (_) { /* The setting is optional. */ }
+      window.FestivalPanel?.refresh();
+    });
+    $("festival-panel-term-name").addEventListener("change", (event) => {
+      const style = festivalPanelTermNameStyles.includes(event.target.value) ? event.target.value : "calligraphy";
+      try { localStorage.setItem(festivalPanelTermNameKey, style); }
+      catch (_) { /* The setting is optional. */ }
+      window.FestivalPanel?.refresh();
+    });
     if (window.noticeSettings) {
       const saveNotice = () => {
         const cfg = collectNoticeSettings();
@@ -1529,6 +1545,14 @@
   }
   try { $("festival-panel-vertical").checked = localStorage.getItem(festivalPanelVerticalKey) !== "0"; }
   catch (_) { $("festival-panel-vertical").checked = true; }
+  try {
+    const style = localStorage.getItem(festivalPanelTermIconKey) || "seal";
+    $("festival-panel-term-icon").value = festivalPanelTermIconStyles.includes(style) ? style : "seal";
+  } catch (_) { $("festival-panel-term-icon").value = "seal"; }
+  try {
+    const style = localStorage.getItem(festivalPanelTermNameKey) || "calligraphy";
+    $("festival-panel-term-name").value = festivalPanelTermNameStyles.includes(style) ? style : "calligraphy";
+  } catch (_) { $("festival-panel-term-name").value = "calligraphy"; }
   setRhythmEnabled(rhythmEnabled);
   if (window.systemMusic) {
     const receiveMusicState = (state) => { systemMusicPlaying = !!(state && state.playing); applyMusicShow(); };
@@ -1626,6 +1650,18 @@
           $("festival-panel-vertical").checked = event.newValue !== "0";
           window.FestivalPanel?.refresh();
           break;
+        case festivalPanelTermIconKey: {
+          const style = festivalPanelTermIconStyles.includes(event.newValue) ? event.newValue : "seal";
+          $("festival-panel-term-icon").value = style;
+          window.FestivalPanel?.refresh();
+          break;
+        }
+        case festivalPanelTermNameKey: {
+          const style = festivalPanelTermNameStyles.includes(event.newValue) ? event.newValue : "calligraphy";
+          $("festival-panel-term-name").value = style;
+          window.FestivalPanel?.refresh();
+          break;
+        }
         case "bitan.performance.mode":
           if (Pond.getPerformanceMode() !== (event.newValue || "auto")) Pond.setPerformanceMode(event.newValue || "auto");
           $("performance-mode").value = Pond.getPerformanceMode();

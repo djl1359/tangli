@@ -11,6 +11,11 @@
   const OPACITY_KEY = "bitan.festival.panel.opacity";
   const EDGE_KEY = "bitan.festival.panel.edge";
   const VERTICAL_KEY = "bitan.festival.panel.vertical";
+  const TERM_ICON_KEY = "bitan.festival.panel.termIcon";
+  const DEFAULT_TERM_ICON = "seal";
+  const TERM_NAME_KEY = "bitan.festival.panel.termName";
+  const DEFAULT_TERM_NAME = "calligraphy";
+  const TERM_NAME_STYLES = ["calligraphy", "art"];
   const FESTIVAL_KEY = "bitan.festival.enabled";
   const OPTIONAL_KEY = "bitan.festival.optional";
   const TERMS_KEY = "bitan.festival.terms";
@@ -53,6 +58,14 @@
       enabled: stored(PANEL_KEY, "1") !== "0",
       opacity, edge,
       vertical: stored(VERTICAL_KEY, "1") !== "0",
+      termIcon: (() => {
+        const value = stored(TERM_ICON_KEY, DEFAULT_TERM_ICON);
+        return ["seal", "lantern", "emoji", "none"].includes(value) ? value : DEFAULT_TERM_ICON;
+      })(),
+      termName: (() => {
+        const value = stored(TERM_NAME_KEY, DEFAULT_TERM_NAME);
+        return TERM_NAME_STYLES.includes(value) ? value : DEFAULT_TERM_NAME;
+      })(),
       festivalEnabled: stored(FESTIVAL_KEY, "1") !== "0",
       includeOptional: stored(OPTIONAL_KEY, "0") === "1",
       includeTerms: stored(TERMS_KEY, "1") !== "0",
@@ -85,6 +98,7 @@
   }
 
   function addIcon(cls, src) {
+    if (!src) return null;
     const img = node("img", cls);
     img.alt = "";
     img.src = src;
@@ -116,24 +130,49 @@
     return [parts.slice(0, mid).join("，"), parts.slice(mid).join("，")];
   }
 
+  // 主标题：默认书法大字；「节气名称大字」选艺术字时显示对应节气的创意艺术字图片，
+  // 同时保留无障碍/状态可读的隐藏文字，图片加载失败自动回退为文字。
+  function nameNode(theme, artName, horizontal) {
+    const label = horizontal && theme.phase === "eve" ? "明日 · " + theme.name : theme.name;
+    const h = node("h2", artName ? "fp-name fp-name-image" : "fp-name");
+    if (!artName) { h.textContent = label; return h; }
+    const img = node("img", "fp-name-art");
+    img.alt = "";
+    img.src = artName;
+    img.onerror = () => { img.remove(); h.classList.remove("fp-name-image"); h.textContent = label; };
+    h.appendChild(img);
+    h.appendChild(node("span", "fp-name-sr", theme.name));
+    h.setAttribute("aria-label", theme.name);
+    return h;
+  }
+
   // 竖排国风：三列错落网格，左对齐，右侧留白。
-  function renderVertical(el, theme, content, mainIcon) {
+  // 主印章位与侧栏小图由「节气图片样式」决定（印章 / 灯笼 / 彩色图标 / 仅文字）；
+  // 有图片时用放大印章图替代文本方章，否则保留文本方章，避免重复或空白占位。
+  function renderVertical(el, theme, content, mainIcon, sideIcon, textSeal, artName) {
     const box = node("div", "fp-box fp-art");
 
     const side = node("div", "fp-side");
     side.appendChild(node("div", "fp-kicker", kickerOf(theme)));
+    const sideImg = addIcon("fp-icon", sideIcon);
+    if (sideImg) side.appendChild(sideImg);
     if (content.dayLabel) side.appendChild(node("div", "fp-day-label", content.dayLabel));
     side.appendChild(node("div", "fp-proverb", "「" + content.proverb + "」"));
-    side.appendChild(addIcon("fp-icon", mainIcon));
     box.appendChild(side);
 
-    // 超大毛笔书法主标题：红橙渐变、飞白笔触、金色光晕（见 style.css）。
-    box.appendChild(node("h2", "fp-name", theme.name));
+    // 超大毛笔书法主标题（或对应节气的创意艺术字大字）：实色深朱红、无发光效果。
+    box.appendChild(nameNode(theme, artName, false));
 
-    const seal = node("div", "fp-seal");
-    for (const ch of sealText(theme)) seal.appendChild(node("span", "fp-seal-char", ch));
-    seal.setAttribute("aria-label", "篆刻印章：" + sealText(theme));
-    box.appendChild(seal);
+    if (textSeal || !mainIcon) {
+      const seal = node("div", "fp-seal");
+      for (const ch of sealText(theme)) seal.appendChild(node("span", "fp-seal-char", ch));
+      seal.setAttribute("aria-label", "篆刻印章：" + sealText(theme));
+      box.appendChild(seal);
+    } else {
+      const sealImg = addIcon("fp-seal-img", mainIcon);
+      sealImg.setAttribute("aria-label", "篆刻印章：" + sealText(theme));
+      box.appendChild(sealImg);
+    }
 
     const [first, second] = blessingColumns(content.blessing);
     const blessing = node("div", "fp-blessing");
@@ -152,16 +191,18 @@
   }
 
   // 横排：保留原有简洁版式，作为「竖排文字」关闭后的对照。
-  function renderHorizontal(el, theme, content, mainIcon) {
+  function renderHorizontal(el, theme, content, mainIcon, artName) {
     const box = node("div", "fp-box");
     const head = node("div", "fp-head");
     head.appendChild(node("div", "fp-kicker", kickerOf(theme)));
     if (content.dayLabel) head.appendChild(node("div", "fp-day-label", content.dayLabel));
     const iconRow = node("div", "fp-icon-row");
-    iconRow.appendChild(addIcon("fp-icon", mainIcon));
+    const icon = addIcon("fp-icon", mainIcon);
+    iconRow.hidden = !icon;
+    if (icon) iconRow.appendChild(icon);
     head.appendChild(iconRow);
     box.appendChild(head);
-    box.appendChild(node("h2", "fp-name", theme.phase === "eve" ? "明日 · " + theme.name : theme.name));
+    box.appendChild(nameNode(theme, artName, true));
     box.appendChild(node("div", "fp-rule"));
     box.appendChild(node("p", "fp-summary", content.summary));
     box.appendChild(node("p", "fp-blessing", content.blessing));
@@ -186,15 +227,20 @@
 
     el.textContent = "";
     el.appendChild(node("div", "fp-wash"));
-    // 节气主题使用本地国风素材：红篆刻印章作主图标，书法灯笼作淡水印；
-    // 节日主题继续使用已本地化的网络表情图标。
-    const isTerm = theme.category === "term";
+    // 节气图片按「节气图片样式」搭配；节日主题沿用已本地化的网络表情图标。
     const Content = window.FestivalPanelContent;
-    const mainIcon = (isTerm && Content.localIconFor?.(theme.key)) || content.icon;
-    const watermark = (isTerm && Content.lanternFor?.(theme.key)) || content.icon;
-    el.appendChild(addIcon("fp-watermark", watermark));
-    if (cfg.vertical) renderVertical(el, theme, content, mainIcon);
-    else renderHorizontal(el, theme, content, mainIcon);
+    const icons = Content.termIconsFor
+      ? Content.termIconsFor(theme.key, cfg.termIcon)
+      : { main: content.icon, side: content.icon, watermark: content.icon, textSeal: true };
+    const watermarkImg = addIcon("fp-watermark", icons.watermark);
+    if (watermarkImg) el.appendChild(watermarkImg);
+    const artName = cfg.termName === "art" && theme.category === "term" && Content.artNameFor
+      ? Content.artNameFor(theme.key, cfg.vertical) : "";
+    if (cfg.vertical) {
+      renderVertical(el, theme, content, icons.main, icons.side, icons.textSeal, artName);
+    } else {
+      renderHorizontal(el, theme, content, icons.main || icons.side, artName);
+    }
   }
 
   function skinKey() {
@@ -222,7 +268,7 @@
       return;
     }
     const sig = [theme.key, theme.phase, theme.category, theme.dayIndex,
-      cfg.opacity, cfg.edge, cfg.vertical, skinKey()].join("|");
+      cfg.opacity, cfg.edge, cfg.vertical, cfg.termIcon, cfg.termName, skinKey()].join("|");
     const wasHidden = el.classList.contains("hidden");
     if (sig === signature && !wasHidden) return;
     render(el, theme, content, cfg);
@@ -248,6 +294,7 @@
       return {
         visible: !el.classList.contains("hidden"),
         name: (el.querySelector(".fp-name") || {}).textContent || "",
+        nameArt: (el.querySelector(".fp-name-art") || {}).getAttribute?.("src") || "",
         kicker: (el.querySelector(".fp-kicker") || {}).textContent || "",
         dayLabel: (el.querySelector(".fp-day-label") || {}).textContent || "",
         summary: (el.querySelector(".fp-summary") || {}).textContent || "",
@@ -255,11 +302,14 @@
         proverb: (el.querySelector(".fp-proverb") || {}).textContent || "",
         icon: (el.querySelector(".fp-icon") || {}).getAttribute?.("src") || "",
         seal: (el.querySelector(".fp-seal") || {}).textContent || "",
+        sealImg: (el.querySelector(".fp-seal-img") || {}).getAttribute?.("src") || "",
         blessingCols: el.querySelectorAll(".fp-blessing-col").length,
         art: el.classList.contains("fp-vertical") && !!el.querySelector(".fp-art"),
         opacity: el.style.getPropertyValue("--fp-opacity"),
         edge: el.style.getPropertyValue("--fp-edge"),
         vertical: el.classList.contains("fp-vertical"),
+        termIcon: settings().termIcon,
+        termName: settings().termName,
         accent: el.style.getPropertyValue("--fp-accent"),
         theme: resolveTheme(settings()),
       };

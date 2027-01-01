@@ -1539,11 +1539,37 @@ let deskBuf = "";
 let deskRetry = null;
 let deskFailures = 0;
 
-const DESK_BOOT = `window.__desk=function(type,x,y,b){
+const DESK_BOOT = `window.__deskScrollDrag=null;
+window.__desk=function(type,x,y,b){
   if(type==="leave"){
     var pond=document.getElementById("pond");
     if(pond) pond.dispatchEvent(new PointerEvent("pointerleave",{bubbles:true}));
     return;
+  }
+  // 铺桌面时鼠标由桌面钩子转发成合成 DOM 事件，Chromium 原生滚动条不吃合成事件，
+  // 因此把落在滚动条轨道上的 down/move/up 换算成 scrollTop，补回拖动能力。
+  var drag=window.__deskScrollDrag;
+  if(drag && (type==="move"||type==="up"||type==="cancel")){
+    if(type==="move"){
+      drag.el.scrollTop=Math.max(0,Math.min(drag.max,drag.startTop+(y-drag.startY)/drag.usable*drag.max));
+    } else {
+      window.__deskScrollDrag=null;
+    }
+    return;
+  }
+  if(type==="down"){
+    var hit=deskScrollTarget(x,y);
+    if(hit){
+      var t=hit.el, max=t.scrollHeight-t.clientHeight, track=hit.rect.height;
+      var thumb=Math.max(24,track*t.clientHeight/t.scrollHeight);
+      var usable=Math.max(1,track-thumb);
+      var thumbTop=hit.rect.top+(t.scrollTop/max)*usable;
+      if(y<thumbTop||y>thumbTop+thumb){
+        t.scrollTop=Math.max(0,Math.min(max,((y-hit.rect.top-thumb/2)/usable)*max));
+      }
+      window.__deskScrollDrag={el:t,startY:y,startTop:t.scrollTop,max:max,usable:usable};
+      return;
+    }
   }
   var el=document.elementFromPoint(x,y);
   if(!el) return;
@@ -1577,6 +1603,7 @@ const DESK_BOOT = `window.__desk=function(type,x,y,b){
     return;
   }
   if(type==="wheel"){
+    window.__deskScrollDrag=null;
     if(!el.dispatchEvent(new WheelEvent("wheel",Object.assign({},base,{deltaY:b})))) return;
     // A synthetic wheel event does not perform Chromium's default scroll.
     for(var target=el;target;target=target.parentElement){
@@ -1588,6 +1615,21 @@ const DESK_BOOT = `window.__desk=function(type,x,y,b){
     }
   }
 };
+function deskScrollTarget(x,y){
+  var nodes=document.querySelectorAll("*");
+  for(var i=nodes.length-1;i>=0;i--){
+    var t=nodes[i];
+    if(!t.getBoundingClientRect || t.scrollHeight<=t.clientHeight+1) continue;
+    var bar=t.offsetWidth-t.clientWidth;
+    if(bar<4) continue;
+    var r=t.getBoundingClientRect();
+    if(!r.width||!r.height||x<r.right-bar||x>r.right||y<r.top||y>r.bottom) continue;
+    var st=getComputedStyle(t);
+    if(!/^(auto|scroll)$/.test(st.overflowY)) continue;
+    return {el:t,rect:r};
+  }
+  return null;
+}
 undefined;`;
 
 function installDeskClient(target = win) {
